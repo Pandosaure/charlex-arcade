@@ -96,7 +96,7 @@ const MULTI_COULEURS = ['#4a6cff', '#22c55e', '#facc15', '#f97316', '#ef4444'];
 // Les pouvoirs donnés par les cubes mystère (rares et durs à attraper !)
 const POUVOIRS = [
   { id: 'bouclier', nom: 'BOUCLIER',    emoji: '🛡️', duree: 10, couleur: '#38bdf8', aide: 'Te protège d\'un obstacle' },
-  { id: 'aimant',   nom: 'AIMANT',      emoji: '🧲', duree: 8,  couleur: '#f43f5e', aide: 'Les fruits viennent vers toi' },
+  { id: 'aimant',   nom: 'AIMANT',      emoji: '🧲', duree: 8,  couleur: '#f43f5e', aide: 'Les fruits viennent vers toi... même les moisis !' },
   { id: 'geante',   nom: 'LAME GÉANTE', emoji: '🗡️', duree: 8,  couleur: '#a3e635', aide: 'Coupe tout ce qui passe' },
   { id: 'double',   nom: 'POINTS x2',   emoji: '✨', duree: 10, couleur: '#facc15', aide: 'Chaque fruit compte double' },
   { id: 'ralenti',  nom: 'RALENTI',     emoji: '🐢', duree: 6,  couleur: '#c084fc', aide: 'Tout va au ralenti' },
@@ -169,7 +169,7 @@ function bruit(t, duree, filtre, freqDebut, freqFin, volume, q) {
 }
 
 // ---------- ÉTAT DU JEU ----------
-let etat = 'accueil';  // accueil | mondes | niveaux | jeu | bonus | resultat | perdu | boss | victoireBoss | fin
+let etat = 'profils';  // profils | supprimer | accueil | mondes | niveaux | jeu | bonus | resultat | perdu | boss | victoireBoss | fin
 let niveau = 1;         // de 1 à 100 (monde 1 = niveaux 1 à 20, etc.)
 let mondeChoisi = 1;    // le monde affiché dans l'écran de choix des niveaux
 let debloque = 1; // le plus haut niveau débloqué : PAS de sauvegarde, on recommence au début à chaque fois !
@@ -208,7 +208,7 @@ const enJeu = () => etat === 'jeu' || etat === 'bonus' || etat === 'boss';
 // La difficulté monte dans chaque monde, et chaque monde commence un peu plus dur que le précédent
 const difficulte = () => Math.min(1.7, (monde() - 1) * 0.17 + (niveauDansMonde() - 1) / 19 * 0.4); // monte jusqu'à 1.7 dans les mondes 6 à 10
 function theme() {
-  const i = etat === 'niveaux' ? mondeChoisi : (etat === 'accueil' || etat === 'mondes') ? 1 : monde();
+  const i = etat === 'niveaux' ? mondeChoisi : ['accueil', 'mondes', 'profils', 'supprimer'].includes(etat) ? 1 : monde();
   return MONDES[i - 1];
 }
 function debloquer(n) {
@@ -217,7 +217,72 @@ function debloquer(n) {
 let scoreTotal = 0;     // score de toute la partie
 let scoreNiveau = 0;    // points de fruits du niveau en cours
 let combo = 0, comboTimer = 0;
-let record = parseInt(localStorage.getItem('coupeFruits.record') || '0', 10);
+// ---------- LES PROFILS : chaque joueur a son record et ses statistiques ----------
+// Ils sont gardés sur cet appareil (la partie en cours, elle, n'est jamais sauvegardée).
+const AVATARS = ['🦊', '🐼', '🐸', '🐯', '🐙', '🦄', '🐲', '🤖', '🦖', '🐱'];
+const MAX_PROFILS = 6;
+let profils = [];
+try { profils = JSON.parse(localStorage.getItem('coupeFruits.profils') || '[]'); } catch (e) { profils = []; }
+let profil = null;            // le joueur qui joue en ce moment
+let profilASupprimer = null;
+function sauverProfils() { localStorage.setItem('coupeFruits.profils', JSON.stringify(profils)); }
+function choisirProfil(p) {
+  profil = p; record = p.record || 0; debloque = 1;
+  localStorage.setItem('coupeFruits.profilActif', p.id);
+  etat = 'accueil';
+}
+function creerProfil(nom, avatar) {
+  const p = { id: Date.now().toString(36), nom, avatar, record: 0, meilleurNiveau: 1, parties: 0, bossBattus: 0, monstresBattus: 0, fruitsCoupes: 0 };
+  // Le tout premier joueur récupère l'ancien record de cet appareil
+  const ancien = parseInt(localStorage.getItem('coupeFruits.record') || '0', 10);
+  if (profils.length === 0 && ancien > 0) { p.record = ancien; localStorage.removeItem('coupeFruits.record'); }
+  profils.push(p); sauverProfils(); choisirProfil(p);
+}
+function stat(nom, combien = 1) { if (profil) profil[nom] = (profil[nom] || 0) + combien; }
+
+// Le formulaire pour créer un joueur (un vrai champ de texte par-dessus le jeu)
+function ouvrirFormulaireProfil() {
+  if (document.getElementById('formProfil')) return;
+  let avatar = AVATARS[profils.length % AVATARS.length];
+  const f = document.createElement('div');
+  f.id = 'formProfil';
+  f.style.cssText = 'position:fixed;inset:0;background:rgba(5,5,20,.88);display:flex;align-items:center;justify-content:center;z-index:10;font-family:"Trebuchet MS",Arial,sans-serif';
+  f.innerHTML = `<div style="background:#14112e;border:3px solid #ffd700;border-radius:20px;padding:22px;width:min(340px,90vw);text-align:center;color:#fff">
+    <div style="font-size:24px;font-weight:bold;color:#ffd700;margin-bottom:14px">NOUVEAU JOUEUR</div>
+    <input id="nomProfil" maxlength="12" placeholder="Ton prénom ou surnom" autocomplete="off"
+      style="width:100%;font-size:20px;padding:10px;border-radius:12px;border:2px solid #7c6cff;background:#0b0920;color:#fff;text-align:center">
+    <div style="margin:14px 0 6px">Choisis ton avatar :</div>
+    <div id="avatars" style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center"></div>
+    <div style="display:flex;gap:10px;margin-top:16px">
+      <button id="annulerProfil" style="flex:1;font-size:18px;padding:10px;border-radius:12px;border:none;background:#475569;color:#fff">Annuler</button>
+      <button id="okProfil" style="flex:1;font-size:18px;padding:10px;border-radius:12px;border:none;background:#16a34a;color:#fff;font-weight:bold">C'est parti !</button>
+    </div></div>`;
+  document.body.appendChild(f);
+  const zone = f.querySelector('#avatars');
+  const dessinerAvatars = () => {
+    zone.innerHTML = '';
+    for (const a of AVATARS) {
+      const b = document.createElement('button');
+      b.textContent = a;
+      b.style.cssText = `font-size:28px;width:52px;height:52px;border-radius:12px;border:3px solid ${a === avatar ? '#ffd700' : 'transparent'};background:${a === avatar ? '#2a2560' : '#1d1a40'}`;
+      b.onclick = () => { avatar = a; dessinerAvatars(); };
+      zone.appendChild(b);
+    }
+  };
+  dessinerAvatars();
+  const champ = f.querySelector('#nomProfil');
+  const valider = () => {
+    const nom = champ.value.trim().slice(0, 12);
+    if (!nom) { champ.style.borderColor = '#ef4444'; champ.focus(); return; }
+    f.remove(); creerProfil(nom, avatar);
+  };
+  f.querySelector('#okProfil').onclick = valider;
+  f.querySelector('#annulerProfil').onclick = () => f.remove();
+  champ.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') valider(); });
+  setTimeout(() => champ.focus(), 50);
+}
+
+let record = 0; // le record du joueur choisi
 let nouveauRecord = false;
 let multiObtenu = 1;
 let camX = 0;
@@ -486,15 +551,18 @@ function creerNiveau() {
 // Lance un niveau (de 1 à 100)
 function lancer(n) {
   niveau = n; scoreTotal = 0; nouveauRecord = false;
+  stat('parties'); if (profil) sauverProfils();
   tirerCoeursCaches();
   demarrerNiveau();
 }
 function demarrerNiveau() {
+  if (profil && niveau > (profil.meilleurNiveau || 1)) { profil.meilleurNiveau = niveau; sauverProfils(); }
   creerNiveau();
   etat = estBoss() ? 'boss' : 'jeu';
   timerEtat = 0;
 }
 function appui() {
+  if (etat === 'profils' || etat === 'supprimer') return; // ici, on utilise les boutons
   if (etat === 'accueil') { lancer(debloque); return; }
   if (enJeu()) { sauter(); return; }
   if (etat === 'resultat' && timerEtat > 1.2) { niveau++; demarrerNiveau(); return; }
@@ -618,7 +686,7 @@ function mettreAJour(dtReel) {
         if (pointDeContact(f.x, fy, f.type.r)) { if (f.moisi) couperPoison(f); else couperFruit(f); }
       }
       // Aimant : les fruits proches glissent vers la lame
-      f.aimante = aLePouvoir('aimant') && !f.moisi && dx * dx + dy * dy < 260 * 260; // l'aimant n'attire pas le poison
+      f.aimante = aLePouvoir('aimant') && dx * dx + dy * dy < 260 * 260; // l'aimant attire TOUS les fruits... même les moisis ! Attention !
       if (f.aimante) {
         const d = Math.sqrt(dx * dx + dy * dy) || 1;
         f.x -= dx / d * 520 * dt; f.h += dy / d * 520 * dt;
@@ -775,6 +843,7 @@ function rebondirSurObstacle(o) {
 
 function couperFruit(f) {
   f.coupe = true;
+  stat('fruitsCoupes');
   combo++; comboTimer = 1.2;
   const bonusCombo = combo >= 3 ? combo : 1;
   const pts = f.type.points * bonusCombo * (aLePouvoir('double') ? 2 : 1);
@@ -895,6 +964,7 @@ function majMonstres(dt) {
         continue;
       }
       mo.vivant = false;
+      stat('monstresBattus');
       const pts = 50 * monde(); scoreNiveau += pts;
       textes.push({ x: mo.x, y: cy - 34, txt: MONSTRE_NOMS[monde() - 1] + ' BATTU ! +' + pts, couleur: '#a3e635', vie: 1 });
       son('coupe');
@@ -1227,6 +1297,7 @@ function majBoss(dt) {
 
 function battreBoss() {
   const b = boss;
+  stat('bossBattus');
   b.mort = true;
   tremblement = 18; son('multi');
   for (let i = 0; i < 60; i++) { const a = Math.random() * Math.PI * 2, v = hasard(100, 500); gouttes.push({ x: b.x, y: yDepuisSol(b.h), vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: hasard(3, 7), couleur: choisir([b.couleur, '#ffd700', '#fff', '#ff7ae0']), vie: hasard(0.8, 1.6) }); }
@@ -1338,9 +1409,11 @@ function toucherLeMur() {
 }
 
 function verifierRecord() {
-  if (scoreTotal > record) {
-    record = scoreTotal; nouveauRecord = true;
-    localStorage.setItem('coupeFruits.record', String(record));
+  if (scoreTotal > record) { record = scoreTotal; nouveauRecord = true; }
+  if (profil) {
+    profil.record = Math.max(profil.record || 0, record);
+    profil.meilleurNiveau = Math.max(profil.meilleurNiveau || 1, niveau);
+    sauverProfils();
   }
 }
 
@@ -2045,20 +2118,65 @@ function dessinerInterface() {
   const cx = W / 2;
   boutons = [];
 
+  // ---------- CHOIX DU JOUEUR ----------
+  if (etat === 'profils' || etat === 'supprimer') {
+    texte('COUPE-FRUITS', cx, 60, 42, '#ffd700', 'center');
+    texte('Qui joue ?', cx, 98, 22, '#fff', 'center');
+    const bw = Math.min(360, W - 30), bh = 66;
+    profils.forEach((p, i) => {
+      const x = cx - bw / 2, y = 120 + i * (bh + 10);
+      ctx.fillStyle = 'rgba(20,17,46,.9)'; ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 16); ctx.fill();
+      ctx.strokeStyle = '#7c6cff'; ctx.lineWidth = 2.5; ctx.stroke();
+      texte(p.avatar, x + 34, y + 44, 34, '#fff', 'center');
+      texte(p.nom, x + 66, y + 30, 22, '#fff', 'left');
+      const mm = Math.ceil((p.meilleurNiveau || 1) / NIVEAUX_PAR_MONDE), kk = ((p.meilleurNiveau || 1) - 1) % NIVEAUX_PAR_MONDE + 1;
+      texte('🏆 ' + (p.record || 0) + '   ·   le plus loin : M' + mm + '-' + kk, x + 66, y + 52, 14, '#ffd700', 'left');
+      if (etat === 'profils') {
+        boutons.push({ x, y, w: bw - 56, h: bh, action: () => choisirProfil(p) });
+        bouton(x + bw - 50, y + 15, 38, 36, '🗑', 'rgba(185,28,28,.8)', () => { profilASupprimer = p; etat = 'supprimer'; }, 18);
+      }
+    });
+    if (etat === 'profils' && profils.length < MAX_PROFILS) {
+      const y = 120 + profils.length * (bh + 10);
+      bouton(cx - bw / 2, y, bw, 56, '➕ NOUVEAU JOUEUR', '#16a34a', ouvrirFormulaireProfil, 21);
+    }
+    if (profils.length === 0) texte('Crée ton joueur pour commencer !', cx, 200, 17, '#ddd', 'center');
+    if (etat === 'supprimer' && profilASupprimer) {
+      ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(0, 0, W, H);
+      const y = H * 0.3; panneau(y, 190);
+      texte('Supprimer ' + profilASupprimer.avatar + ' ' + profilASupprimer.nom + ' ?', cx, y + 48, 22, '#fff', 'center');
+      texte('Son record et ses statistiques seront effacés.', cx, y + 80, 15, '#fca5a5', 'center');
+      const w2 = Math.min(150, (W - 80) / 2);
+      bouton(cx - w2 - 8, y + 112, w2, 50, 'Non', '#475569', () => { etat = 'profils'; profilASupprimer = null; }, 20);
+      bouton(cx + 8, y + 112, w2, 50, 'Oui, supprimer', '#b91c1c', () => {
+        profils = profils.filter(p => p !== profilASupprimer); sauverProfils(); profilASupprimer = null; etat = 'profils';
+      }, 17);
+    }
+    return;
+  }
+
+  // ---------- ACCUEIL DU JOUEUR ----------
   if (etat === 'accueil') {
-    const y = H * 0.18;
-    texte('COUPE-FRUITS', cx, y, 46, '#ffd700', 'center');
-    dessinerLame(cx, y + 60, Math.sin(temps * 3) * 0.4);
-    dessinerFruit(FRUITS[0], cx - 90, y + 60, temps, 0);
-    dessinerFruit(FRUITS[4], cx + 100, y + 60, -temps, 0);
-    texte('Coupe un max de fruits 🍉 et bats les ' + MONDES.length + ' boss 👑', cx, y + 128, 17, '#fff', 'center');
-    const n = debloque, m = Math.ceil(n / NIVEAUX_PAR_MONDE), k = (n - 1) % NIVEAUX_PAR_MONDE + 1;
+    const y = H * 0.12;
+    texte('COUPE-FRUITS', cx, y, 40, '#ffd700', 'center');
+    texte('Salut ' + profil.nom + ' ' + profil.avatar + ' !', cx, y + 42, 24, '#fff', 'center');
     const bw = Math.min(320, W - 40);
-    bouton(cx - bw / 2, y + 160, bw, 64, '▶ JOUER', '#16a34a', () => lancer(debloque), 28);
-    texte(MONDES[m - 1].emoji + ' ' + MONDES[m - 1].nom + ' · ' + (k === NIVEAUX_PAR_MONDE ? 'BOSS' : 'Niveau ' + k), cx, y + 246, 16, '#ddd', 'center');
-    bouton(cx - bw / 2, y + 265, bw, 54, '🗺️ CHOISIR UN MONDE', '#2563eb', () => { etat = 'mondes'; }, 21);
-    texte('ESPACE ou touche l\'écran pour sauter', cx, y + 352, 16, '#7cf', 'center');
-    texte('Record : ' + record, cx, y + 384, 22, '#ffd700', 'center');
+    bouton(cx - bw / 2, y + 66, bw, 62, '▶ JOUER', '#16a34a', () => lancer(debloque), 28);
+    bouton(cx - bw / 2, y + 140, bw, 50, '🗺️ CHOISIR UN MONDE', '#2563eb', () => { etat = 'mondes'; }, 20);
+    // Les statistiques du joueur
+    const sy = y + 210, sw = Math.min(340, W - 30);
+    ctx.fillStyle = 'rgba(20,17,46,.85)'; ctx.beginPath(); ctx.roundRect(cx - sw / 2, sy, sw, 170, 16); ctx.fill();
+    ctx.strokeStyle = '#ffd700'; ctx.lineWidth = 2; ctx.stroke();
+    const mm = Math.ceil((profil.meilleurNiveau || 1) / NIVEAUX_PAR_MONDE), kk = ((profil.meilleurNiveau || 1) - 1) % NIVEAUX_PAR_MONDE + 1;
+    texte('🏆 Record : ' + (profil.record || 0), cx, sy + 32, 22, '#ffd700', 'center');
+    const lignes = [
+      ['🗺️ Le plus loin', MONDES[mm - 1].emoji + ' Monde ' + mm + ' · ' + (kk === NIVEAUX_PAR_MONDE ? 'BOSS' : 'Niv. ' + kk)],
+      ['🎮 Parties', profil.parties || 0], ['👑 Boss battus', profil.bossBattus || 0],
+      ['👾 Monstres battus', profil.monstresBattus || 0], ['🍉 Fruits coupés', profil.fruitsCoupes || 0],
+    ];
+    lignes.forEach(([a, b], i) => { texte(a, cx - sw / 2 + 18, sy + 60 + i * 22, 15, '#ddd', 'left'); texte(String(b), cx + sw / 2 - 18, sy + 60 + i * 22, 15, '#fff', 'right'); });
+    bouton(cx - bw / 2, sy + 184, bw, 44, '👥 Changer de joueur', '#7c3aed', () => { etat = 'profils'; profil = null; }, 18);
+    texte('ESPACE ou touche l\'écran pour sauter', cx, sy + 254, 15, '#7cf', 'center');
     return;
   }
 
@@ -2233,7 +2351,7 @@ if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
       const rep = await fetch(location.pathname, { method: 'HEAD', cache: 'no-store' });
       const v = rep.headers.get('Last-Modified');
       if (versionFichier === null) versionFichier = v;
-      else if (v && v !== versionFichier && ['accueil', 'mondes', 'niveaux', 'perdu'].includes(etat)) location.reload();
+      else if (v && v !== versionFichier && ['profils', 'accueil', 'mondes', 'niveaux', 'perdu'].includes(etat) && !document.getElementById('formProfil')) location.reload();
     } catch (e) {}
   }, 3000);
 }
