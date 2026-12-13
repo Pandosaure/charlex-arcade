@@ -231,9 +231,9 @@ let cubes = [];       // les cubes mystère du niveau
 let annonce = null;   // grand texte quand on attrape un pouvoir
 
 const lame = { x: 0, y: 0, vx: 0, vy: 0, angle: 0, auSol: true, plante: true, vrille: 0, bascule: false, dir: 1 };
-// Forme de la lame (le long de son axe) : le manche va de -46 à -7 (un GROS manche), la lame de -7 à 40
-const MANCHE_DEBUT = -46, MANCHE_FIN = -7, POINTE = 40;
-const EPAISSEUR_MANCHE = 18; // le manche est épais : plus facile à toucher pour les monstres
+// Forme de la lame (le long de son axe) : le manche va de -34 à -7, la lame de -7 à 40
+const MANCHE_DEBUT = -34, MANCHE_FIN = -7, POINTE = 40;
+const EPAISSEUR_MANCHE = 12; // l'épaisseur du manche
 // Quand elle est plantée, le centre de la lame est à 10 px du sol : la pointe est enfoncée de 30 px dans la terre
 const PROFONDEUR_PLANTE = 10;
 let fruits = [], obstacles = [], morceaux = [], gouttes = [], textes = [];
@@ -2007,7 +2007,6 @@ function dessinerLame(x, y, angle, taille = 1) {
   if (!lame.auSol) { ctx.strokeStyle = 'rgba(180,230,255,.35)'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(0, 0, 30, -1.2, 0.2); ctx.stroke(); }
   // Manche
   ctx.fillStyle = '#7a3e1d'; ctx.beginPath(); ctx.roundRect(MANCHE_DEBUT, -EPAISSEUR_MANCHE / 2, MANCHE_FIN - MANCHE_DEBUT - 3, EPAISSEUR_MANCHE, 6); ctx.fill();
-  ctx.strokeStyle = '#5a2c12'; ctx.lineWidth = 2; for (let x = MANCHE_DEBUT + 8; x < MANCHE_FIN - 6; x += 8) { ctx.beginPath(); ctx.moveTo(x, -EPAISSEUR_MANCHE / 2 + 2); ctx.lineTo(x, EPAISSEUR_MANCHE / 2 - 2); ctx.stroke(); }
   ctx.fillStyle = '#c9a227'; ctx.fillRect(-12, -EPAISSEUR_MANCHE / 2 - 3, 5, EPAISSEUR_MANCHE + 6);
   // Lame
   const g = ctx.createLinearGradient(0, -8, 0, 8);
@@ -2160,16 +2159,34 @@ function dessinerInterface() {
   }
 
   if (etat === 'perdu') {
-    const y = H * 0.22;
-    panneau(y, 290);
-    texte('AÏE ! PERDU', cx, y + 50, 34, '#ff5a6a', 'center');
-    // Le commentaire qui énerve, qui grossit un peu au début
-    const zoom = 1 + Math.max(0, 0.4 - timerEtat) * 1.5;
-    texte(commentaireMort, cx, y + 92, Math.round(Math.min(22, (W - 50) / Math.max(10, commentaireMort.length) * 1.9) * zoom), '#fde047', 'center');
-    texte(estBoss() ? 'Le boss t\'a eu !' : 'Monde ' + monde() + ' · Niveau ' + niveauDansMonde(), cx, y + 132, 18, '#fff', 'center');
-    texte('Score : ' + scoreTotal, cx, y + 176, 28, '#ffd700', 'center');
-    texte(nouveauRecord ? '🏆 NOUVEAU RECORD !' : 'Record : ' + record, cx, y + 214, 20, nouveauRecord ? '#ff7ae0' : '#ccc', 'center');
-    if (timerEtat > 1.2) texte('Touche pour recommencer au Monde 1 !', cx, y + 262, 18, '#7cf', 'center');
+    // Le commentaire qui énerve, écrit en GIGA GROS en haut de l'écran
+    ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, 0, W, H);
+    let taille = 78, lignes = [];
+    do {
+      ctx.font = `bold ${taille}px "Trebuchet MS", Arial, sans-serif`;
+      lignes = []; let ligne = '';
+      for (const mot of commentaireMort.split(' ')) {
+        const essai = ligne ? ligne + ' ' + mot : mot;
+        if (ctx.measureText(essai).width > W - 30 && ligne) { lignes.push(ligne); ligne = mot; } else ligne = essai;
+      }
+      lignes.push(ligne);
+      taille -= 4;
+    } while ((lignes.length > 3 || lignes.some(l => ctx.measureText(l).width > W - 20)) && taille > 24);
+    const zoom = 1 + Math.max(0, 0.35 - timerEtat) * 2.5; // il arrive en grossissant
+    const secousse = timerEtat < 0.5 ? (Math.random() - 0.5) * 8 : 0;
+    const hLigne = taille * 1.1;
+    lignes.forEach((l, i) => {
+      ctx.save(); ctx.translate(cx + secousse, H * 0.1 + taille + i * hLigne); ctx.scale(zoom, zoom); ctx.rotate(-0.04);
+      texte(l, 0, 0, Math.round(taille), '#fde047', 'center');
+      ctx.restore();
+    });
+    // En dessous, le panneau avec le score
+    const y = H * 0.1 + taille + lignes.length * hLigne + 10;
+    panneau(y, 200);
+    texte('AÏE ! PERDU', cx, y + 42, 30, '#ff5a6a', 'center');
+    texte(estBoss() ? 'Le boss t\'a eu !' : 'Monde ' + monde() + ' · Niveau ' + niveauDansMonde(), cx, y + 75, 17, '#fff', 'center');
+    texte('Score : ' + scoreTotal + '   ·   ' + (nouveauRecord ? '🏆 RECORD !' : 'Record : ' + record), cx, y + 112, 18, '#ffd700', 'center');
+    if (timerEtat > 1.2) texte('Touche pour recommencer au Monde 1 !', cx, y + 160, 18, '#7cf', 'center');
     bouton(10, SOL + 10, 54, 36, '☰', 'rgba(0,0,0,.45)', () => { mondeChoisi = monde(); etat = 'niveaux'; }, 20);
   }
 
