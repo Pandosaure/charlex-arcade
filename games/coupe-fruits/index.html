@@ -1,0 +1,2225 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Coupe-Fruits</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;overflow:hidden;background:#0a0a2e;touch-action:none;user-select:none;-webkit-user-select:none}
+  canvas{display:block;width:100%;height:100%}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+// ============================================================
+//  COUPE-FRUITS
+//  Une lame qui saute : appuie pour sauter, coupe les fruits,
+//  évite les obstacles, puis vise le x10 sur le mur des
+//  multiplicateurs à la fin de chaque niveau !
+// ============================================================
+
+// ---------- RÉGLAGES (faciles à changer) ----------
+const REGLAGES = {
+  gravite: 1500,          // force qui tire la lame vers le bas
+  saut: 540,              // force du saut
+  vitesseDepart: 280,     // élan vers l'avant à chaque saut (toujours le même)
+  frottementSol: 1600,    // la lame s'arrête vite quand elle touche le sol
+  vrille: 7,              // vitesse de rotation du couteau en l'air (plus petit = tourne plus lentement)
+  plantageMin: 0.5,       // il faut que la pointe soit assez vers le bas pour se planter (0 à 1) : 0.5 = jusqu à 60° de la verticale
+  enfoncement: 24,        // longueur de lame qui rentre dans la terre
+};
+
+// ---------- LES 5 MONDES (20 niveaux chacun, le 20e est un BOSS) ----------
+const NIVEAUX_PAR_MONDE = 20;
+const MONDES = [
+  { nom: 'Le Verger',   emoji: '🍎', ciel: ['#1b1446', '#5b3b9e', '#f08a5d'], collines: ['#3b2a6b', '#2a1f55'], herbe: '#3d8b37', terre: '#6b4226', terreFonce: '#56351e',
+    soleil: 'rgba(255,200,120,.9)', etoiles: true, brique: '#5c5f73', joint: '#3f4152', nouveau: 'Des fruits partout !' },
+  { nom: 'Le Désert',   emoji: '🌵', ciel: ['#e98b4f', '#f6c27a', '#ffe7b0'], collines: ['#d99a52', '#c4843c'], herbe: '#e6c06e', terre: '#c9954c', terreFonce: '#b07f3a',
+    soleil: 'rgba(255,245,200,.95)', etoiles: false, brique: '#b9874a', joint: '#8f6634', nouveau: 'Attention aux cactus !' },
+  { nom: 'La Banquise', emoji: '❄️', ciel: ['#0f2a4a', '#2f6ea3', '#a8d8f0'], collines: ['#d6ecf8', '#b3d6ea'], herbe: '#ffffff', terre: '#9cc9e3', terreFonce: '#7fb3d3',
+    soleil: 'rgba(230,245,255,.8)', etoiles: true, brique: '#7fa8c9', joint: '#5d87a8', nouveau: 'Les glaçons tombent !' },
+  { nom: 'Le Volcan',   emoji: '🌋', ciel: ['#1a0505', '#4a1010', '#c2410c'], collines: ['#3a0d0d', '#250808'], herbe: '#57534e', terre: '#292524', terreFonce: '#1c1917',
+    soleil: 'rgba(255,90,40,.8)', etoiles: false, brique: '#3f3a36', joint: '#211e1b', nouveau: 'Ne te plante pas dans la lave !' },
+  { nom: "L'Espace",    emoji: '🪐', ciel: ['#02010a', '#0b0830', '#2a1660'], collines: ['#2b2350', '#1a1438'], herbe: '#8b80c9', terre: '#4b4380', terreFonce: '#3a3366',
+    soleil: 'rgba(200,170,255,.8)', etoiles: true, brique: '#4a4a6a', joint: '#2f2f48', gravite: 0.75, nouveau: 'Gravité faible... et tout le reste !' },
+  { nom: 'La Jungle',   emoji: '🌴', ciel: ['#0b3d2e', '#1f7a4d', '#9be38f'], collines: ['#1d5e3a', '#134a2c'], herbe: '#4caf50', terre: '#5b3a1e', terreFonce: '#4a2f18',
+    soleil: 'rgba(255,240,170,.85)', etoiles: false, brique: '#6b5a3a', joint: '#4a3d26', nouveau: 'Les noix de coco tombent des arbres !' },
+  { nom: 'Les Nuages',  emoji: '☁️', ciel: ['#5aa0e6', '#9fd0ff', '#e6f4ff'], collines: ['#ffffff', '#e3f0ff'], herbe: '#ffffff', terre: '#dbe9f7', terreFonce: '#c3d7ec',
+    soleil: 'rgba(255,250,200,.95)', etoiles: false, brique: '#a9b8c9', joint: '#8496aa', nouveau: 'Attention aux trous dans les nuages !' },
+  { nom: 'La Grotte',   emoji: '🦇', ciel: ['#050505', '#141018', '#2a2030'], collines: ['#1d1822', '#120f16'], herbe: '#4b4453', terre: '#2a2530', terreFonce: '#1d1922',
+    soleil: 'rgba(120,100,160,.3)', etoiles: false, brique: '#4a4452', joint: '#2d2933', nuit: true, nouveau: 'Il fait tout noir... et il y a des chauves-souris !' },
+  { nom: "L'Usine",     emoji: '⚙️', ciel: ['#1f2937', '#374151', '#6b7280'], collines: ['#4b5563', '#374151'], herbe: '#9ca3af', terre: '#4b5563', terreFonce: '#374151',
+    soleil: 'rgba(255,200,80,.5)', etoiles: false, brique: '#6b7280', joint: '#374151', nouveau: 'Des lasers qui s\'allument et s\'éteignent !' },
+  { nom: 'Le Chaos',    emoji: '🔥', ciel: ['#000000', '#3b0a0a', '#7f1d1d'], collines: ['#1f0a0a', '#120505'], herbe: '#7f1d1d', terre: '#1c0a0a', terreFonce: '#120505',
+    soleil: 'rgba(255,40,40,.6)', etoiles: true, brique: '#3f1d1d', joint: '#1f0a0a', nouveau: 'Tous les dangers à la fois. Bonne chance !' },
+];
+
+// Les boss : de plus en plus durs. Le Roi Cosmos est presque imbattable !
+const BOSS = [
+  { nom: 'MELONATOR',      coeurs: 5, pv: 6,  r: 62, vitesse: 0.6, tir: 2.3,  nbTirs: 1, vTir: 250, ecrase: 0, bouclier: 0, guide: 0,   couleur: '#2f9e44', tirCouleur: '#1a1a1a' },
+  { nom: 'PHARAON CACTUS', coeurs: 4, pv: 9,  r: 62, vitesse: 0.8, tir: 2.0,  nbTirs: 3, vTir: 290, ecrase: 0, bouclier: 0, guide: 0,   couleur: '#3f9d4a', tirCouleur: '#e6c06e' },
+  { nom: 'YÉTI GIVRÉ',     coeurs: 3, pv: 12, r: 66, vitesse: 0.9, tir: 1.8,  nbTirs: 3, vTir: 310, ecrase: 6, bouclier: 0, guide: 0,   couleur: '#e8f4fb', tirCouleur: '#8fd3ff' },
+  { nom: 'DRAGON DE LAVE', coeurs: 3, pv: 16, r: 66, vitesse: 1.2, tir: 1.5,  nbTirs: 5, vTir: 340, ecrase: 5, bouclier: 0, guide: 0,   couleur: '#c2410c', tirCouleur: '#ff9a1a' },
+  { nom: 'ROI COSMOS',     coeurs: 2, pv: 26, r: 70, vitesse: 1.5, tir: 1.05, nbTirs: 7, vTir: 380, ecrase: 4, bouclier: 6, guide: 1.2, couleur: '#7c3aed', tirCouleur: '#f0abfc' },
+  // Les boss des mondes 6 à 10 : encore plus durs, avec de nouvelles attaques
+  //   pluie = des projectiles tombent du ciel, eclairs = des éclairs frappent là où tu es
+  { nom: 'GORILLE COCO',      coeurs: 3, pv: 30, r: 70, vitesse: 1.3, tir: 1.3,  nbTirs: 5, vTir: 360, ecrase: 4.5, bouclier: 0, guide: 0.6, pluie: 2.6, eclairs: 0,   couleur: '#6b4423', tirCouleur: '#8a5a2b' },
+  { nom: 'SEIGNEUR ORAGE',    coeurs: 3, pv: 34, r: 70, vitesse: 1.5, tir: 1.2,  nbTirs: 5, vTir: 380, ecrase: 0,   bouclier: 0, guide: 0.8, pluie: 0,   eclairs: 2.2, couleur: '#475569', tirCouleur: '#cbd5e1' },
+  { nom: 'COMTE VAMPIRUS',    coeurs: 3, pv: 38, r: 66, vitesse: 1.8, tir: 1.1,  nbTirs: 6, vTir: 380, ecrase: 4,   bouclier: 0, guide: 1.0, pluie: 0,   eclairs: 0,   couleur: '#581c87', tirCouleur: '#ef4444' },
+  { nom: 'MÉGA-ROBOT',        coeurs: 3, pv: 42, r: 70, vitesse: 1.4, tir: 1.0,  nbTirs: 7, vTir: 400, ecrase: 3.5, bouclier: 7, guide: 1.0, pluie: 0,   eclairs: 2.0, couleur: '#64748b', tirCouleur: '#f97316' },
+  { nom: 'EMPEREUR DU CHAOS', coeurs: 3, pv: 55, r: 74, vitesse: 1.9, tir: 0.9,  nbTirs: 9, vTir: 420, ecrase: 3,   bouclier: 6, guide: 1.3, pluie: 2.2, eclairs: 1.8, couleur: '#7f1d1d', tirCouleur: '#ff3b3b' },
+];
+const ARENE = 1000; // largeur de l'arène des boss
+
+// Les fruits : nom, points, taille, couleurs
+const FRUITS = [
+  { nom: 'pomme',     points: 10, r: 22, peau: '#e8283a', chair: '#fff3d6', jus: '#ff5a6a' },
+  { nom: 'orange',    points: 10, r: 22, peau: '#ff9a1a', chair: '#ffc266', jus: '#ffb03a' },
+  { nom: 'citron',    points: 15, r: 20, peau: '#f7e23a', chair: '#fff8b0', jus: '#fff06a' },
+  { nom: 'kiwi',      points: 15, r: 20, peau: '#8a5a2b', chair: '#7ed13a', jus: '#a6e65a' },
+  { nom: 'pasteque',  points: 25, r: 32, peau: '#2f9e44', chair: '#ff4d6d', jus: '#ff6b85' },
+  { nom: 'etoile',    points: 50, r: 22, peau: '#ffd700', chair: '#fff6a8', jus: '#ffe14d', rare: true },
+];
+// Le fruit empoisonné : un fruit MOISI, couvert de taches de moisissure. Ne le coupe pas !
+const POISON = { nom: 'moisi', points: 0, r: 22, peau: '#7a7a3a', chair: '#9aa36b', jus: '#b5c48a', poison: true };
+// Chaque fruit a une chance d'être empoisonné : beaucoup, et encore plus dans les mondes durs
+const chancePoison = () => Math.min(0.32, 0.14 + (monde() - 1) * 0.02);
+
+// Le mur des multiplicateurs : il ne bouge pas, mais les cases sont
+// mélangées dans un ordre différent à chaque niveau. La case x10 est la plus petite !
+const MULTIS = [1, 2, 3, 5, 10];
+const MULTI_TAILLES = [170, 130, 110, 90, 60]; // total = 560 (hauteur du jeu)
+const MULTI_COULEURS = ['#4a6cff', '#22c55e', '#facc15', '#f97316', '#ef4444'];
+
+// Les pouvoirs donnés par les cubes mystère (rares et durs à attraper !)
+const POUVOIRS = [
+  { id: 'bouclier', nom: 'BOUCLIER',    emoji: '🛡️', duree: 10, couleur: '#38bdf8', aide: 'Te protège d\'un obstacle' },
+  { id: 'aimant',   nom: 'AIMANT',      emoji: '🧲', duree: 8,  couleur: '#f43f5e', aide: 'Les fruits viennent vers toi' },
+  { id: 'geante',   nom: 'LAME GÉANTE', emoji: '🗡️', duree: 8,  couleur: '#a3e635', aide: 'Coupe tout ce qui passe' },
+  { id: 'double',   nom: 'POINTS x2',   emoji: '✨', duree: 10, couleur: '#facc15', aide: 'Chaque fruit compte double' },
+  { id: 'ralenti',  nom: 'RALENTI',     emoji: '🐢', duree: 6,  couleur: '#c084fc', aide: 'Tout va au ralenti' },
+];
+const CUBES_PAR_NIVEAU = () => difficulte() > 0.35 ? 2 : 1; // pas souvent !
+
+// ---------- ÉCRAN ----------
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W = 800, H = 600, echelle = 1, dpr = 1;
+let SOL = 540;            // hauteur du sol à l'écran (y)
+const HAUTEUR_JEU = 560;  // hauteur entre le sol et le plafond
+
+function redimensionner() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = window.innerWidth, h = window.innerHeight;
+  echelle = Math.min(h / 640, w / 420);
+  W = w / echelle; H = h / echelle;
+  SOL = H - 60;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+}
+window.addEventListener('resize', redimensionner);
+redimensionner();
+
+const PLAFOND = () => SOL - HAUTEUR_JEU;
+const yDepuisSol = (hauteur) => SOL - hauteur;
+
+// ---------- SONS (fabriqués par le navigateur) ----------
+let audio = null;
+function son(type) {
+  try {
+    if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+    const t = audio.currentTime;
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.connect(g); g.connect(audio.destination);
+    if (type === 'saut')  { o.type = 'sine';     o.frequency.setValueAtTime(420, t); o.frequency.exponentialRampToValueAtTime(700, t + .08); g.gain.setValueAtTime(.08, t); g.gain.exponentialRampToValueAtTime(.001, t + .1); o.start(t); o.stop(t + .1); }
+    if (type === 'coupe') {
+      // Un "shhk" de lame bien net, puis un petit bruit juteux
+      bruit(t, 0.16, 'bandpass', 5500 + Math.random() * 1500, 2200, 0.22, 1.2);
+      bruit(t + 0.02, 0.12, 'lowpass', 900, 300, 0.25, 0.7);
+    }
+    if (type === 'plante') {
+      // Toc ! La lame se plante dans la terre
+      o.type = 'sine'; o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(55, t + .1);
+      g.gain.setValueAtTime(.22, t); g.gain.exponentialRampToValueAtTime(.001, t + .12); o.start(t); o.stop(t + .12);
+      bruit(t, 0.06, 'lowpass', 1200, 400, 0.15, 1);
+    }
+    if (type === 'aie')   { o.type = 'sawtooth'; o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(50, t + .4); g.gain.setValueAtTime(.2, t); g.gain.exponentialRampToValueAtTime(.001, t + .45); o.start(t); o.stop(t + .45); }
+    if (type === 'pouvoir') { o.type = 'square'; [392, 523, 659, 784, 1046, 1318].forEach((f, i) => o.frequency.setValueAtTime(f, t + i * .06)); g.gain.setValueAtTime(.07, t); g.gain.exponentialRampToValueAtTime(.001, t + .5); o.start(t); o.stop(t + .5); }
+    if (type === 'bouclier') { o.type = 'triangle'; o.frequency.setValueAtTime(1200, t); o.frequency.exponentialRampToValueAtTime(300, t + .3); g.gain.setValueAtTime(.18, t); g.gain.exponentialRampToValueAtTime(.001, t + .35); o.start(t); o.stop(t + .35); }
+    if (type === 'boing') { o.type = 'sine'; o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(520, t + .08); o.frequency.exponentialRampToValueAtTime(240, t + .2); g.gain.setValueAtTime(.18, t); g.gain.exponentialRampToValueAtTime(.001, t + .25); o.start(t); o.stop(t + .25); }
+    if (type === 'plop') { o.type = 'sine'; o.frequency.setValueAtTime(320, t); o.frequency.exponentialRampToValueAtTime(160, t + .06); g.gain.setValueAtTime(.06, t); g.gain.exponentialRampToValueAtTime(.001, t + .08); o.start(t); o.stop(t + .08); }
+    if (type === 'clac') { o.type = 'triangle'; o.frequency.setValueAtTime(900, t); o.frequency.exponentialRampToValueAtTime(400, t + .05); g.gain.setValueAtTime(.1, t); g.gain.exponentialRampToValueAtTime(.001, t + .07); o.start(t); o.stop(t + .07); bruit(t, 0.05, 'highpass', 3000, 2000, 0.06, 1); }
+    if (type === 'multi') { o.type = 'square';   o.frequency.setValueAtTime(523, t); o.frequency.setValueAtTime(659, t + .1); o.frequency.setValueAtTime(784, t + .2); o.frequency.setValueAtTime(1046, t + .3); g.gain.setValueAtTime(.08, t); g.gain.exponentialRampToValueAtTime(.001, t + .55); o.start(t); o.stop(t + .55); }
+  } catch (e) {}
+}
+
+// Un bruit "chhh" filtré : c'est ce qui donne le son de coupe ASMR
+function bruit(t, duree, filtre, freqDebut, freqFin, volume, q) {
+  const n = Math.floor(audio.sampleRate * duree);
+  const buf = audio.createBuffer(1, n, audio.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+  const src = audio.createBufferSource(); src.buffer = buf;
+  const f = audio.createBiquadFilter(); f.type = filtre; f.Q.value = q;
+  f.frequency.setValueAtTime(freqDebut, t); f.frequency.exponentialRampToValueAtTime(freqFin, t + duree);
+  const g = audio.createGain(); g.gain.setValueAtTime(volume, t); g.gain.exponentialRampToValueAtTime(.001, t + duree);
+  src.connect(f); f.connect(g); g.connect(audio.destination);
+  src.start(t); src.stop(t + duree);
+}
+
+// ---------- ÉTAT DU JEU ----------
+let etat = 'accueil';  // accueil | mondes | niveaux | jeu | bonus | resultat | perdu | boss | victoireBoss | fin
+let niveau = 1;         // de 1 à 100 (monde 1 = niveaux 1 à 20, etc.)
+let mondeChoisi = 1;    // le monde affiché dans l'écran de choix des niveaux
+let debloque = 1; // le plus haut niveau débloqué : PAS de sauvegarde, on recommence au début à chaque fois !
+localStorage.removeItem('coupeFruits.debloque'); // on efface une ancienne sauvegarde s'il y en avait une
+let boutons = [];       // les boutons des menus (refaits à chaque image)
+let boss = null, projectiles = [], ondes = [], eclairs = [], timerCubeBoss = 0;
+// Les petits monstres (un par monde, d'une couleur différente) et les météorites
+let monstres = [], meteores = [], prochainMeteore = 6;
+// Dans les niveaux les plus durs : des dragons (qui crachent du feu) et des ogres géants (mini-boss)
+let dragons = [], feux = [], ogres = [], ogreAnnonce = false;
+const MONSTRE_COULEURS = ['#4ade80', '#d97706', '#f1f5f9', '#f97316', '#a78bfa', '#65a30d', '#94a3b8', '#1f1f1f', '#94a3b8', '#dc2626'];
+// Un monstre différent dans chaque monde, qui va avec le décor
+// Combien de coups il faut pour battre un monstre, selon le monde
+const MONSTRE_PV = [1, 1, 2, 2, 2, 3, 3, 3, 4, 4];
+const MONSTRE_NOMS = ['GOBELIN', 'SCORPION', 'BOULE DE NEIGE', 'BLOB DE LAVE', 'ALIEN', 'GRENOUILLE', 'NUAGE GRINCHEUX', 'ARAIGNÉE', 'MINI-ROBOT', 'DIABLOTIN'];
+let coeurs = 0; // les vies pendant un combat de boss
+// Les cœurs cachés : 3 par monde, dans des niveaux tirés au hasard. Chacun donne une vie en plus.
+const COEURS_PAR_MONDE = 3;
+let viesBonus = 0;          // les vies en plus gagnées avec les cœurs cachés
+let coeursCaches = {};      // pour chaque monde, les niveaux qui cachent un cœur
+let coeursPris = new Set(); // les niveaux dont on a déjà pris le cœur
+let coeurCache = null;      // le cœur caché du niveau en cours (s'il y en a un)
+function tirerCoeursCaches() {
+  coeursCaches = {}; coeursPris = new Set(); viesBonus = 0;
+  for (let m = 1; m <= MONDES.length; m++) {
+    const niveaux = [];
+    while (niveaux.length < COEURS_PAR_MONDE) { const n = 1 + Math.floor(Math.random() * (NIVEAUX_PAR_MONDE - 1)); if (!niveaux.includes(n)) niveaux.push(n); }
+    coeursCaches[m] = niveaux;
+  }
+}
+
+const monde = () => Math.ceil(niveau / NIVEAUX_PAR_MONDE);
+const niveauDansMonde = () => (niveau - 1) % NIVEAUX_PAR_MONDE + 1;
+const estBoss = () => niveauDansMonde() === NIVEAUX_PAR_MONDE;
+const enJeu = () => etat === 'jeu' || etat === 'bonus' || etat === 'boss';
+// La difficulté monte dans chaque monde, et chaque monde commence un peu plus dur que le précédent
+const difficulte = () => Math.min(1.7, (monde() - 1) * 0.17 + (niveauDansMonde() - 1) / 19 * 0.4); // monte jusqu'à 1.7 dans les mondes 6 à 10
+function theme() {
+  const i = etat === 'niveaux' ? mondeChoisi : (etat === 'accueil' || etat === 'mondes') ? 1 : monde();
+  return MONDES[i - 1];
+}
+function debloquer(n) {
+  if (n > debloque) debloque = Math.min(MONDES.length * NIVEAUX_PAR_MONDE, n);
+}
+let scoreTotal = 0;     // score de toute la partie
+let scoreNiveau = 0;    // points de fruits du niveau en cours
+let combo = 0, comboTimer = 0;
+let record = parseInt(localStorage.getItem('coupeFruits.record') || '0', 10);
+let nouveauRecord = false;
+let multiObtenu = 1;
+let camX = 0;
+let temps = 0;
+let tremblement = 0;
+let timerEtat = 0;
+let murOrdre = [0, 1, 2, 3, 4]; // l'ordre des cases du mur, du bas vers le haut
+let pouvoir = null;   // le pouvoir actif : { type, reste }
+let invincible = 0;   // petit moment sans danger après un bouclier cassé
+let cubes = [];       // les cubes mystère du niveau
+let annonce = null;   // grand texte quand on attrape un pouvoir
+
+const lame = { x: 0, y: 0, vx: 0, vy: 0, angle: 0, auSol: true, plante: true, vrille: 0, bascule: false, dir: 1 };
+// Forme de la lame (le long de son axe) : le manche va de -46 à -7 (un GROS manche), la lame de -7 à 40
+const MANCHE_DEBUT = -46, MANCHE_FIN = -7, POINTE = 40;
+const EPAISSEUR_MANCHE = 18; // le manche est épais : plus facile à toucher pour les monstres
+// Quand elle est plantée, le centre de la lame est à 10 px du sol : la pointe est enfoncée de 30 px dans la terre
+const PROFONDEUR_PLANTE = 10;
+let fruits = [], obstacles = [], morceaux = [], gouttes = [], textes = [];
+let finNiveau = 0;  // position du mur des multiplicateurs
+
+// ---------- GÉNÉRATION D'UN NIVEAU ----------
+function hasard(a, b) { return a + Math.random() * (b - a); }
+function choisir(liste) { return liste[Math.floor(Math.random() * liste.length)]; }
+function fruitAuHasard() {
+  if (Math.random() < 0.06) return FRUITS.find(f => f.rare);
+  return choisir(FRUITS.filter(f => !f.rare));
+}
+// Les fruits sont posés par terre, parfois empilés les uns sur les autres.
+// Chaque pile a un numéro : si on coupe un fruit du bas, ceux du dessus tombent !
+let numeroPile = 0;
+function rayonVertical(t) { return t.nom === 'pasteque' ? t.r * 0.8 : t.r; }
+function ajouterPile(x, combien) {
+  numeroPile++;
+  let base = 0;
+  for (let i = 0; i < combien; i++) {
+    const type = fruitAuHasard(), rv = rayonVertical(type);
+    fruits.push({ x: x + hasard(-3, 3), h: base + rv, vh: 0, pile: numeroPile, type, rot: hasard(-0.3, 0.3), coupe: false });
+    base += rv * 2;
+  }
+  // Certains fruits sont empoisonnés : ils ont l'air normaux, avec juste quelques petites taches. Regarde bien !
+  for (let i = fruits.length - combien; i < fruits.length; i++) {
+    if (!fruits[i].type.rare && Math.random() < chancePoison()) {
+      fruits[i].moisi = true;
+      fruits[i].taches = Array.from({ length: 3 }, () => [hasard(-0.55, 0.55), hasard(-0.55, 0.55), hasard(1.6, 2.6)]);
+    }
+  }
+}
+// Une rangée de piles côte à côte, de hauteurs différentes
+function ajouterRangee(x, colonnes, hauteurMax) {
+  for (let i = 0; i < colonnes; i++) {
+    const r = Math.random();
+    const combien = Math.min(hauteurMax, r < 0.4 ? 1 : r < 0.7 ? 2 : r < 0.9 ? 3 : 4);
+    ajouterPile(x + i * 66, combien);
+  }
+  return colonnes * 66;
+}
+
+function hauteurBoule(o) { return o.h + (o.bouge ? Math.sin(temps * 2.5 + o.phase) * 80 : 0); }
+function hauteurCube(c) { return (c.boule ? hauteurBoule(c.boule) + c.dh : c.h) + Math.sin(temps * 3 + c.x) * 6; }
+
+// Place les cubes mystère : parfois près d'un obstacle (mais pas collés aux piques), parfois en plein ciel, un peu partout
+function placerCubes() {
+  cubes = [];
+  const candidats = obstacles.filter(o => o.x > 1000 && (o.type === 'bloc' || o.type === 'pilier' || o.type === 'boule'));
+  for (let i = 0; i < CUBES_PAR_NIVEAU(); i++) {
+    if (candidats.length && Math.random() < 0.5) {
+      const o = candidats.splice(Math.floor(Math.random() * candidats.length), 1)[0];
+      if (o.type === 'boule') {
+        // Au-dessus ou en dessous de la boule, avec de la place autour
+        const dh = (o.h > 280 ? -1 : 1) * hasard(100, 130);
+        cubes.push({ x: o.x + hasard(-40, 40), boule: o, dh, pris: false });
+      } else if (o.type === 'bloc') {
+        cubes.push({ x: o.x + o.larg / 2 + hasard(-50, 50), h: Math.min(HAUTEUR_JEU - 60, o.haut + hasard(85, 150)), pris: false });
+      } else {
+        cubes.push({ x: o.x + o.larg / 2 + hasard(-50, 50), h: Math.max(60, o.bas - hasard(85, 140)), pris: false });
+      }
+    } else {
+      // En plein ciel, loin des obstacles du haut
+      for (let essai = 0; essai < 40; essai++) {
+        const x = hasard(1000, finNiveau - 800), h = hasard(160, 430);
+        const gene = obstacles.some(o => !['lave', 'trou'].includes(o.type) && Math.abs((o.x + (o.larg || 0) / 2) - x) < 130);
+        if (!gene) { cubes.push({ x, h, pris: false }); break; }
+      }
+    }
+    // On enlève les fruits trop proches pour que le cube se voie bien
+    const c = cubes[cubes.length - 1];
+    if (c) fruits = fruits.filter(f => Math.abs(f.x - c.x) > 45);
+  }
+}
+
+// Cache le cœur tout en haut, près du plafond, là où on ne va presque jamais.
+// Il est petit et presque transparent : il faut bien regarder !
+function placerCoeurCache() {
+  if (!(coeursCaches[monde()] || []).includes(niveauDansMonde()) || coeursPris.has(niveau)) return;
+  for (let essai = 0; essai < 60; essai++) {
+    const x = hasard(1000, finNiveau - 700);
+    // Pas au-dessus d'un pilier, d'un glaçon ou d'une boule : il doit être attrapable
+    const gene = obstacles.some(o => !['lave', 'trou', 'bloc', 'cactus'].includes(o.type) && Math.abs((o.x + (o.larg || 0) / 2) - x) < 110);
+    if (!gene) { coeurCache = { x, h: hasard(440, 510), pris: false }; return; }
+  }
+}
+
+// Des petits monstres dans CHAQUE niveau : de plus en plus nombreux, rapides et sauteurs
+function placerMonstres() {
+  const d = difficulte();
+  const combien = 2 + Math.floor(d * 4) + (Math.random() < 0.5 ? 1 : 0); // de 2 à 9
+  for (let n = 0; n < combien; n++) {
+    for (let essai = 0; essai < 40; essai++) {
+      const x = hasard(900, finNiveau - 700);
+      // Pas dans la lave, pas dans un trou, pas dans un bloc ou un cactus, pas collé à un autre monstre
+      const gene = obstacles.some(o => (o.type === 'lave' || o.type === 'trou') ? (x > o.x - 120 && x < o.x + o.larg + 120)
+                                     : (o.type === 'bloc' || o.type === 'cactus') ? (x > o.x - 130 && x < o.x + o.larg + 130) : false)
+                || monstres.some(mo => Math.abs(mo.x0 - x) < 200);
+      if (gene) continue;
+      monstres.push({
+        x0: x, x, h: 0, vh: 0, dir: Math.random() < 0.5 ? -1 : 1, vivant: true, pause: 0, phase: Math.random() * 6,
+        vitesse: 40 + d * 60,                         // de plus en plus rapides
+        portee: 60 + d * 50,                          // vont de plus en plus loin
+        prochainSaut: hasard(0.5, 2.5),
+        forceSaut: 330 + d * 260,                     // sautent de plus en plus haut
+        chasseur: d > 0.4 && Math.random() < d * 0.5, // les plus durs te poursuivent !
+        pv: MONSTRE_PV[monde() - 1] + (niveauDansMonde() >= 15 && monde() >= 2 ? 1 : 0), // de plus en plus solides
+      });
+      monstres[monstres.length - 1].pvMax = monstres[monstres.length - 1].pv;
+      break;
+    }
+  }
+}
+
+function placerDragonsEtOgres() {
+  const d = difficulte(), m = monde(), ndm = niveauDansMonde();
+  // Les dragons : seulement dans les niveaux les plus durs
+  if (d >= 1.0) {
+    const combien = 1 + (d >= 1.4 ? 1 : 0) + (m === MONDES.length ? 1 : 0);
+    for (let i = 0; i < combien; i++) {
+      const x = 1300 + (i + 0.5) * (finNiveau - 2300) / combien;
+      dragons.push({ x0: x, x, h: hasard(280, 420), pv: 3 + (m >= 9 ? 1 : 0), pause: 0, phase: Math.random() * 6, prochainFeu: hasard(1.5, 3), dir: -1 });
+      dragons[dragons.length - 1].pvMax = dragons[dragons.length - 1].pv;
+    }
+  }
+  // Les ogres : un mini-boss géant qui garde la fin de certains niveaux durs
+  if ((m >= 6 && [10, 15, 19].includes(ndm)) || (m >= 8 && ndm >= 12 && Math.random() < 0.4)) {
+    const x = finNiveau - 760;
+    ogres.push({ x0: x, x, h: 0, vh: 0, pv: 6 + (m - 6) * 2, dir: -1, pause: 0, prochainEcrase: 3, ecrase: false });
+    ogres[0].pvMax = ogres[0].pv;
+  }
+}
+
+function creerNiveau() {
+  fruits = []; obstacles = []; morceaux = []; gouttes = []; textes = []; cubes = [];
+  boss = null; projectiles = []; ondes = []; eclairs = []; coeurCache = null;
+  monstres = []; meteores = []; prochainMeteore = hasard(5, 9);
+  dragons = []; feux = []; ogres = []; ogreAnnonce = false;
+  pouvoir = null; invincible = 0; annonce = null;
+  lame.x = 0; lame.y = SOL - (POINTE - REGLAGES.enfoncement) * TAILLE_COUTEAU; lame.vx = 0; lame.vy = 0; lame.angle = Math.PI / 2;
+  lame.auSol = true; lame.plante = true; lame.bascule = false; lame.dir = 1;
+  camX = 0;
+  scoreNiveau = 0; combo = 0; comboTimer = 0;
+  if (estBoss()) { finNiveau = 0; creerBoss(); return; }
+
+  const m = monde(), d = difficulte(), ndm = niveauDansMonde();
+  const longueur = 2600 + ndm * 90 + (m - 1) * 250;
+  // Les motifs possibles : chaque monde ajoute son nouvel obstacle
+  const motifs = ['rangee', 'rangee', 'rangee', 'rangee', 'rangee', 'bloc', 'bloc', 'pilier', 'boule', 'passage'];
+  if (m >= 2) motifs.push('cactus', 'cactus');
+  if (m >= 3) motifs.push('glacon', 'glacon');
+  if (m >= 4) motifs.push('lave', 'lave');
+  if (m >= 6) motifs.push('coco', 'coco', 'rangee');
+  if (m >= 7) motifs.push('trou', 'trou', 'rangee');
+  if (m >= 8) motifs.push('chauve', 'chauve');
+  if (m >= 9) motifs.push('laser', 'laser', 'rangee');
+  const chanceBouge = m === 1 ? (ndm >= 6 ? 0.4 : 0) : 0.4 + m * 0.08;
+  let x = 700;
+  while (x < longueur) {
+    const motif = choisir(motifs);
+    if (motif === 'rangee') {
+      // Une rangée de fruits par terre, avec des piles
+      x += ajouterRangee(x, 4 + Math.floor(Math.random() * 5), 4) + hasard(90, 150);
+    } else if (motif === 'bloc') {
+      // Un bloc à piques au sol, puis une pile de fruits derrière
+      const haut = hasard(70, 130 + d * 70);
+      obstacles.push({ type: 'bloc', x, larg: 60, bas: 0, haut });
+      ajouterRangee(x + 150, 2, 3);
+      x += hasard(320, 400) - d * 30;
+    } else if (motif === 'pilier') {
+      // Un pilier qui pend du plafond, avec une petite pile dessous
+      const trou = hasard(250, 320) - d * 50;
+      obstacles.push({ type: 'pilier', x, larg: 60, bas: trou, haut: HAUTEUR_JEU });
+      ajouterPile(x + 30, 1 + Math.floor(Math.random() * 2));
+      x += hasard(260, 340) - d * 30;
+    } else if (motif === 'boule') {
+      // Une boule à piques qui flotte au-dessus d'une pile
+      const h = hasard(200, 420);
+      obstacles.push({ type: 'boule', x, h, r: 26, bouge: Math.random() < chanceBouge, phase: Math.random() * 6 });
+      ajouterPile(x, 1 + Math.floor(Math.random() * 2));
+      x += hasard(260, 340) - d * 30;
+    } else if (motif === 'passage') {
+      // Un passage entre deux murs
+      const trou = hasard(220, 270) - d * 30;
+      const centre = hasard(trou / 2 + 40, HAUTEUR_JEU - trou / 2 - 40);
+      obstacles.push({ type: 'bloc', x, larg: 50, bas: 0, haut: centre - trou / 2 });
+      obstacles.push({ type: 'pilier', x, larg: 50, bas: centre + trou / 2, haut: HAUTEUR_JEU });
+      x += hasard(300, 380) - d * 30;
+    } else if (motif === 'cactus') {
+      // Un cactus : il pique de partout, même le manche ne rebondit pas dessus
+      obstacles.push({ type: 'cactus', x, larg: 40, bas: 0, haut: hasard(80, 130 + d * 80) });
+      ajouterRangee(x + 140, 2, 3);
+      x += hasard(300, 380) - d * 30;
+    } else if (motif === 'glacon') {
+      // Des glaçons accrochés au plafond : ils tombent quand on passe dessous !
+      const n = 1 + Math.floor(Math.random() * (1 + d * 2));
+      for (let i = 0; i < n; i++) obstacles.push({ type: 'glacon', x: x + i * 90, long: hasard(60, 90), chute: 0, vy: 0, tombe: false, casse: false });
+      ajouterPile(x + 45, 1 + Math.floor(Math.random() * 2));
+      x += n * 90 + hasard(180, 260);
+    } else if (motif === 'monstre') {
+      // Un petit monstre qui fait des allers-retours : saute-lui dessus !
+      monstres.push({ x0: x + 80, x: x + 80, dir: Math.random() < 0.5 ? -1 : 1, vitesse: 40 + d * 30, portee: 70, vivant: true, pause: 0, phase: Math.random() * 6 });
+      ajouterPile(x + 230, 1 + Math.floor(Math.random() * 2));
+      x += hasard(300, 360);
+    } else if (motif === 'coco') {
+      // Des noix de coco accrochées en haut : elles tombent quand on approche
+      const n = 1 + Math.floor(Math.random() * (1 + d));
+      for (let i = 0; i < n; i++) obstacles.push({ type: 'coco', x: x + i * 80, long: 30, chute: 0, vy: 0, tombe: false, casse: false, declenche: 230 });
+      ajouterPile(x + 40, 1 + Math.floor(Math.random() * 2));
+      x += n * 80 + hasard(180, 240);
+    } else if (motif === 'trou') {
+      // Un trou dans le sol : si la lame se plante dedans, elle tombe !
+      const larg = Math.min(170, hasard(90, 120 + d * 40));
+      obstacles.push({ type: 'trou', x, larg });
+      ajouterPile(x + larg + 90, 1 + Math.floor(Math.random() * 3));
+      x += larg + hasard(180, 250);
+    } else if (motif === 'chauve') {
+      // Une chauve-souris qui vole en faisant des huit
+      obstacles.push({ type: 'chauve', x, h: hasard(150, 400), phase: Math.random() * 6 });
+      ajouterPile(x, 1 + Math.floor(Math.random() * 2));
+      x += hasard(280, 340) - d * 20;
+    } else if (motif === 'laser') {
+      // Un laser qui s'allume et s'éteint (il clignote juste avant de s'allumer)
+      obstacles.push({ type: 'laser', x, periode: Math.max(1.9, 2.9 - d * 0.5), decal: Math.random() * 3 });
+      ajouterPile(x + 120, 1 + Math.floor(Math.random() * 2));
+      x += hasard(280, 340);
+    } else if (motif === 'lave') {
+      // Une flaque de lave : si la lame s'y plante, c'est perdu !
+      const larg = hasard(80, 120 + d * 50);
+      obstacles.push({ type: 'lave', x, larg });
+      ajouterPile(x + larg + 90, 1 + Math.floor(Math.random() * 3));
+      x += larg + hasard(180, 250);
+    }
+  }
+  // Zone bonus : une grande rangée de piles de fruits avant le mur
+  ajouterRangee(x + 40, 7, 4);
+  finNiveau = x + 900;
+
+  // On mélange les cases du mur pour ce niveau
+  murOrdre = [0, 1, 2, 3, 4];
+  for (let i = murOrdre.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [murOrdre[i], murOrdre[j]] = [murOrdre[j], murOrdre[i]]; }
+  placerCubes();
+  placerCoeurCache();
+  placerMonstres();
+  placerDragonsEtOgres();
+  if (ndm === 1) annonce = { type: { emoji: theme().emoji, nom: theme().nom.toUpperCase(), couleur: '#ffd700', aide: theme().nouveau }, vie: 2.5 };
+}
+
+// ---------- CONTRÔLES ----------
+// Lance un niveau (de 1 à 100)
+function lancer(n) {
+  niveau = n; scoreTotal = 0; nouveauRecord = false;
+  tirerCoeursCaches();
+  demarrerNiveau();
+}
+function demarrerNiveau() {
+  creerNiveau();
+  etat = estBoss() ? 'boss' : 'jeu';
+  timerEtat = 0;
+}
+function appui() {
+  if (etat === 'accueil') { lancer(debloque); return; }
+  if (enJeu()) { sauter(); return; }
+  if (etat === 'resultat' && timerEtat > 1.2) { niveau++; demarrerNiveau(); return; }
+  if (etat === 'perdu' && timerEtat > 1.2) { lancer(1); return; } // perdu = on recommence TOUT au début (monde 1, niveau 1)
+  if (etat === 'victoireBoss' && timerEtat > 2) { niveau++; demarrerNiveau(); return; }
+  if (etat === 'fin' && timerEtat > 3) { etat = 'accueil'; return; }
+}
+function sauter() {
+  // Chaque saut donne de l'élan vers l'avant : sans saut, rien ne bouge !
+  lame.vy = -REGLAGES.saut;
+  lame.vx = vitesse() * lame.dir;
+  // Le couteau tourne sur lui-même à vitesse constante, comme un vrai couteau lancé
+  // ... mais jamais exactement pareil : chaque saut a sa propre vitesse de rotation
+  lame.vrille = REGLAGES.vrille * hasard(0.7, 1.25) * lame.dir;
+  lame.vy *= hasard(0.94, 1.06);
+  lame.auSol = false; lame.plante = false; lame.bascule = false;
+  son('saut');
+}
+window.addEventListener('keydown', e => {
+  if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Enter') {
+    e.preventDefault();
+    if (!e.repeat) appui();
+  }
+});
+canvas.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  const px = e.clientX / echelle, py = e.clientY / echelle;
+  // D'abord les boutons (menus, bouton pause)
+  for (const b of boutons) {
+    if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) { son('plop'); b.action(); return; }
+  }
+  appui();
+});
+
+// ---------- MISE À JOUR ----------
+function vitesse() { return REGLAGES.vitesseDepart; }
+
+function mettreAJour(dtReel) {
+  // Le temps du pouvoir passe normalement, même au ralenti
+  if (pouvoir && enJeu()) { pouvoir.reste -= dtReel; if (pouvoir.reste <= 0) pouvoir = null; }
+  if (annonce) { annonce.vie -= dtReel; if (annonce.vie <= 0) annonce = null; }
+  invincible = Math.max(0, invincible - dtReel);
+  const dt = aLePouvoir('ralenti') ? dtReel * 0.55 : dtReel;
+  temps += dt; timerEtat += dtReel;
+  tremblement = Math.max(0, tremblement - dt * 30);
+
+  if (enJeu()) {
+    // Avancer (seulement grâce à l'élan des sauts)
+    lame.x = Math.max(0, lame.x + lame.vx * dt);
+    if (etat === 'boss') {
+      // Dans l'arène, la lame rebondit sur les bords et repart dans l'autre sens
+      if (lame.x < 40) { lame.x = 40; lame.dir = 1; lame.vx = Math.abs(lame.vx); }
+      if (lame.x > ARENE - 40) { lame.x = ARENE - 40; lame.dir = -1; lame.vx = -Math.abs(lame.vx); }
+    }
+    if (lame.auSol) lame.vx = Math.sign(lame.vx) * Math.max(0, Math.abs(lame.vx) - REGLAGES.frottementSol * dt);
+    // Gravité et saut
+    if (!lame.auSol && !lame.bascule) {
+      lame.vy += REGLAGES.gravite * (MONDES[monde() - 1].gravite || 1) * dt;
+      lame.y += lame.vy * dt;
+    }
+    if (lame.y < PLAFOND() + 14) { lame.y = PLAFOND() + 14; lame.vy = Math.abs(lame.vy) * 0.3 + 60; }
+
+    const s = tailleLame();
+    if (!lame.auSol) {
+      // En l'air : le couteau tourne tout seul, sans rien qui le redresse
+      lame.angle += lame.vrille * dt;
+      // Quel est le point le plus bas du couteau ?
+      const sin = Math.sin(lame.angle);
+      const bas = Math.max(lame.y + sin * POINTE * s, lame.y + sin * MANCHE_DEBUT * s, lame.y + 7);
+      if (lame.bascule || (lame.vy > 0 && bas >= SOL)) {
+        if (sin > (lame.bascule ? lame.seuilBascule : REGLAGES.plantageMin)) {
+          // La pointe est vers le bas (à la verticale ou en diagonale) : il se plante, penché comme il est arrivé
+          lame.auSol = true; lame.vy = 0; lame.bascule = false;
+          lame.plante = true; lame.vx = 0;
+          lame.y = SOL - sin * (POINTE - REGLAGES.enfoncement) * s; // la lame rentre dans la terre en suivant son angle
+          son('plante'); poussiere(lame.x + Math.cos(lame.angle) * POINTE * s, SOL);
+        } else if (!lame.bascule && sin < -0.2) {
+          // Il retombe sur le MANCHE : BOING ! Il est propulsé vers le haut et vers l'avant
+          son('boing'); poussiere(lame.x, SOL);
+          lame.vy = -Math.max(REGLAGES.saut * 0.85, lame.vy * 0.8);
+          lame.vx = vitesse() * lame.dir;
+          lame.vrille *= hasard(0.85, 1.2);
+          lame.y = SOL - Math.max(sin * POINTE * s, sin * MANCHE_DEBUT * s, 7) - 1;
+          textes.push({ x: lame.x, y: SOL - 60, txt: 'BOING !', couleur: '#7cf', vie: 0.6 });
+        } else if (!lame.bascule && lame.vy > 260) {
+          // Le côté touche le sol en premier : le couteau rebondit un peu
+          // en continuant de tourner, et retombe avec un autre angle
+          son('clac');
+          lame.vy = -lame.vy * hasard(0.35, 0.5);
+          lame.vrille *= hasard(0.8, 1.15);
+          lame.vx *= 0.6;
+          lame.y = SOL - Math.max(sin * POINTE * s, sin * MANCHE_DEBUT * s, 7) - 1;
+        } else {
+          // Plus assez d'élan pour rebondir : il bascule jusqu'à ce que la pointe se plante
+          if (!lame.bascule) { son('clac'); lame.seuilBascule = hasard(REGLAGES.plantageMin, 0.95); } // il se plantera à un angle au hasard
+          lame.bascule = true; lame.vy = 0;
+          lame.vrille = (Math.sign(lame.vrille) || 1) * Math.max(Math.abs(lame.vrille), 6);
+          lame.vx *= Math.max(0, 1 - 3 * dt);
+          lame.y = SOL - Math.max(sin * POINTE * s, sin * MANCHE_DEBUT * s, 7);
+        }
+      }
+    } else if (!lame.plante) {
+      // Couché par terre : il se met bien à plat
+      const aPlat = Math.round(lame.angle / Math.PI) * Math.PI;
+      lame.angle += (aPlat - lame.angle) * Math.min(1, dt * 18);
+      lame.y += (SOL - 7 - lame.y) * Math.min(1, dt * 18);
+    }
+
+
+    // Combo
+    if (comboTimer > 0) { comboTimer -= dt; if (comboTimer <= 0) combo = 0; }
+
+    // Couper les fruits
+    for (const f of fruits) {
+      if (f.coupe) continue;
+      const fy = yDepuisSol(f.h);
+      const dx = f.x - lame.x, dy = fy - lame.y;
+      if (f.bloque > 0) f.bloque -= dt;
+      else {
+        // La lame ou le manche : tout coupe !
+        if (pointDeContact(f.x, fy, f.type.r)) { if (f.moisi) couperPoison(f); else couperFruit(f); }
+      }
+      // Aimant : les fruits proches glissent vers la lame
+      f.aimante = aLePouvoir('aimant') && !f.moisi && dx * dx + dy * dy < 260 * 260; // l'aimant n'attire pas le poison
+      if (f.aimante) {
+        const d = Math.sqrt(dx * dx + dy * dy) || 1;
+        f.x -= dx / d * 520 * dt; f.h += dy / d * 520 * dt;
+      }
+    }
+    faireTomberLesFruits(dt);
+
+    // Attraper un cube mystère
+    for (const c of cubes) {
+      if (c.pris) continue;
+      const dx = c.x - lame.x, dy = yDepuisSol(hauteurCube(c)) - lame.y;
+      if (dx * dx + dy * dy < (18 + 20 * tailleLame()) ** 2) prendrePouvoir(c);
+    }
+
+    // Attraper le cœur caché
+    if (coeurCache && !coeurCache.pris) {
+      const dx = coeurCache.x - lame.x, dy = yDepuisSol(coeurCache.h) - lame.y;
+      if (dx * dx + dy * dy < (30 + 26 * tailleLame()) ** 2) { // zone plus grande que le dessin : dur à voir, mais pas trop dur à attraper
+        coeurCache.pris = true; coeursPris.add(niveau); viesBonus++;
+        son('pouvoir'); tremblement = 4;
+        annonce = { type: { emoji: '❤️', nom: 'VIE EN PLUS', couleur: '#ff5a8a', aide: 'Tu as trouvé un cœur caché !' }, vie: 2 };
+        for (let i = 0; i < 24; i++) { const a = Math.random() * Math.PI * 2, v = hasard(80, 260); gouttes.push({ x: coeurCache.x, y: yDepuisSol(coeurCache.h), vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: hasard(2, 4), couleur: choisir(['#ff5a8a', '#fff', '#ffb3c8']), vie: hasard(0.5, 1) }); }
+      }
+    }
+
+    // Les glaçons tombent quand on passe dessous
+    for (const o of obstacles) if (o.type === 'glacon' || o.type === 'coco') majGlacon(o, dt);
+
+    // Le boss !
+    if (etat === 'boss') majBoss(dt);
+    else if (etat === 'jeu' || etat === 'bonus') { majMonstres(dt); if (enJeu()) majDragonsEtOgres(dt); if (etat === 'jeu') majMeteores(dt); }
+
+    // Les obstacles : le manche rebondit sur les briques, mais les piques font perdre
+    if (etat === 'jeu') {
+      for (const o of obstacles) {
+        if (o.pause > 0) { o.pause -= dt; continue; }
+        if (o.type === 'lave' || o.type === 'trou') {
+          // La lame plantée (ou qui bascule) dans la lave ou dans un trou : perdu !
+          const pointeX = lame.x + Math.cos(lame.angle) * POINTE * tailleLame();
+          if ((lame.plante || lame.bascule) && pointeX > o.x && pointeX < o.x + o.larg && invincible <= 0) {
+            const sauve = aLePouvoir('bouclier') || viesBonus > 0;
+            toucherDanger();
+            if (sauve) { lame.vy = -REGLAGES.saut; lame.vx = vitesse(); lame.auSol = false; lame.plante = false; lame.bascule = false; } // on ressort de la lave
+            break;
+          }
+          continue;
+        }
+        const coup = toucheObstacle(o);
+        if (coup === 'manche') { rebondirSurObstacle(o); break; }
+        if (coup === 'danger' && invincible <= 0) { toucherDanger(); break; }
+      }
+    }
+
+    // Arrivée au mur des multiplicateurs
+    if (etat === 'jeu' && lame.x > finNiveau - 500) etat = 'bonus';
+    if (etat === 'bonus' && lame.vx >= 0) { // pas pendant qu'on repart en arrière
+      // Quel bout de la lame touche le mur en premier ?
+      const s = tailleLame(), c = Math.cos(lame.angle);
+      const xPointe = lame.x + c * POINTE * s, xManche = lame.x + c * MANCHE_DEBUT * s;
+      if (Math.max(xPointe, xManche) >= finNiveau) {
+        if (xPointe >= xManche) toucherLeMur(); else rebondirSurMur();
+      }
+    }
+
+    // Caméra
+    if (etat === 'boss') camX = W >= ARENE ? (ARENE - W) / 2 : Math.max(0, Math.min(ARENE - W, lame.x - W / 2));
+    else camX = lame.x - W * 0.28;
+  }
+
+  // Morceaux de fruits qui volent
+  for (const m of morceaux) {
+    m.vie -= dt;
+    if (m.auSol) continue;
+    m.vy += 1400 * dt; m.x += m.vx * dt; m.y += m.vy * dt;
+    // Chaque moitié bascule vers l'extérieur, jusqu'à se coucher
+    if (Math.abs(m.rot) < 1.4) m.rot += m.vr * dt;
+    const sol = SOL - m.type.r * 0.55;
+    if (m.y >= sol) { m.y = sol; m.auSol = true; }
+  }
+  morceaux = morceaux.filter(m => m.vie > 0);
+  for (const g of gouttes) { g.vy += 1000 * dt; g.x += g.vx * dt; g.y += g.vy * dt; g.vie -= dt; }
+  gouttes = gouttes.filter(g => g.vie > 0);
+  for (const f of fruits) if (f.secoue > 0) f.secoue -= dt;
+  for (const t of textes) { t.y -= 50 * dt; t.vie -= dt; }
+  textes = textes.filter(t => t.vie > 0);
+}
+
+// Regarde chaque petit bout de la lame (du manche à la pointe)
+// Renvoie 'danger' (piques, ou la lame dans un mur), 'manche' (le manche contre les briques) ou rien
+function toucheObstacle(o) {
+  if (o.type === 'lave' || o.type === 'trou' || ((o.type === 'glacon' || o.type === 'coco') && o.casse)) return null;
+  if (o.type === 'laser' && !laserAllume(o)) return null;
+  const s = tailleLame(), c = Math.cos(lame.angle), si = Math.sin(lame.angle);
+  let resultat = null;
+  for (let t = MANCHE_DEBUT + 4; t <= POINTE - 6; t += 6) {
+    const px = lame.x + c * t * s, py = lame.y + si * t * s;
+    if (o.type === 'coco') {
+      const cy = PLAFOND() + o.chute + 15;
+      if (Math.hypot(px - o.x, py - cy) < 19) return 'danger';
+      continue;
+    }
+    if (o.type === 'chauve') {
+      const p = positionChauve(o);
+      if (Math.hypot(px - p.x, py - p.y) < 18) return 'danger';
+      continue;
+    }
+    if (o.type === 'laser') {
+      if (Math.abs(px - o.x) < 7) return 'danger';
+      continue;
+    }
+    if (o.type === 'glacon') {
+      // Un glaçon en forme de pointe : plus large en haut, pointu en bas
+      const haut = PLAFOND() + o.chute;
+      if (py > haut && py < haut + o.long && Math.abs(px - o.x) < 14 * (1 - (py - haut) / o.long) + 4) return 'danger';
+      continue;
+    }
+    if (o.type === 'cactus') {
+      // Le cactus pique de partout
+      if (px > o.x - 6 && px < o.x + o.larg + 6 && py > yDepuisSol(o.haut) - 8 && py < SOL) return 'danger';
+      continue;
+    }
+    if (o.type === 'boule') {
+      // La boule est couverte de piques : tout ce qui la touche est pris
+      const dx = o.x - px, dy = yDepuisSol(hauteurBoule(o)) - py;
+      if (dx * dx + dy * dy < (o.r + 6) ** 2) return 'danger';
+      continue;
+    }
+    if (px < o.x || px > o.x + o.larg) continue;
+    const haut = yDepuisSol(o.haut), bas = yDepuisSol(o.bas);
+    // Les piques : en haut d'un bloc, en bas d'un pilier
+    const piques = o.type === 'bloc' ? (py > haut - 12 && py < haut + 6) : (py > bas - 6 && py < bas + 12);
+    if (piques) return 'danger';
+    if (py > haut && py < bas) {
+      if (t < MANCHE_FIN) resultat = 'manche';
+      else return 'danger';
+    }
+  }
+  return resultat;
+}
+
+function rebondirSurObstacle(o) {
+  o.pause = 0.3; // pas de deuxième contact tout de suite
+  const haut = yDepuisSol(o.haut), bas = yDepuisSol(o.bas);
+  if (lame.y < haut) { lame.vy = -420; }                 // sur le dessus
+  else if (lame.y > bas) { lame.vy = 250; }              // en dessous
+  else {                                                 // sur le côté
+    lame.vx = (lame.x < o.x + o.larg / 2 ? -1 : 1) * 260;
+    lame.vy = Math.min(lame.vy, -250);
+  }
+  lame.auSol = false; lame.plante = false; lame.bascule = false;
+  son('boing');
+  textes.push({ x: lame.x, y: lame.y - 40, txt: 'BOING !', couleur: '#7cf', vie: 0.7 });
+}
+
+function couperFruit(f) {
+  f.coupe = true;
+  combo++; comboTimer = 1.2;
+  const bonusCombo = combo >= 3 ? combo : 1;
+  const pts = f.type.points * bonusCombo * (aLePouvoir('double') ? 2 : 1);
+  scoreNiveau += pts;
+  son('coupe');
+  const fy = yDepuisSol(f.h);
+  textes.push({ x: f.x, y: fy - 30, txt: '+' + pts + (bonusCombo > 1 ? '  COMBO x' + combo : ''), couleur: f.type.rare ? '#ffd700' : '#fff', vie: 0.9 });
+  // Le fruit est coupé dans le sens de la lame : les deux moitiés s'écartent de chaque côté
+  const angleCoupe = lame.angle + Math.PI / 2;
+  const nx = Math.cos(angleCoupe), ny = Math.sin(angleCoupe);
+  for (const cote of [-1, 1]) {
+    morceaux.push({ x: f.x + cote * nx * 2, y: fy + cote * ny * 2, vx: cote * nx * hasard(60, 90), vy: cote * ny * hasard(60, 90) - 60,
+      rot: 0, vr: cote * hasard(1, 2), cote, angleCoupe, type: f.type, vie: 2.2, auSol: false });
+  }
+  // Du jus partout !
+  for (let i = 0; i < 10; i++) {
+    const a = Math.random() * Math.PI * 2, v = hasard(80, 300);
+    gouttes.push({ x: f.x, y: fy, vx: Math.cos(a) * v * 0.6, vy: Math.sin(a) * v * 0.6 - 80, r: hasard(2, 4), couleur: f.type.jus, vie: hasard(0.4, 0.8) });
+  }
+}
+
+// Couper un fruit empoisonné : c'est comme toucher un danger !
+function couperPoison(f) {
+  f.coupe = true;
+  const fy = yDepuisSol(f.h);
+  textes.push({ x: f.x, y: fy - 30, txt: 'BEURK ! MOISI !', couleur: '#b5c48a', vie: 1.2 });
+  for (let i = 0; i < 18; i++) { const a = Math.random() * Math.PI * 2, v = hasard(60, 220); gouttes.push({ x: f.x, y: fy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, r: hasard(3, 6), couleur: choisir(['#b5c48a', '#7a7a3a', '#d6e0be']), vie: hasard(0.5, 1) }); }
+  combo = 0;
+  causeMort = 'moisi';
+  toucherDanger();
+  causeMort = null;
+}
+
+function aLePouvoir(id) { return pouvoir && pouvoir.type.id === id; }
+const TAILLE_COUTEAU = 1; // la taille normale du couteau
+function tailleLame() { return TAILLE_COUTEAU * (aLePouvoir('geante') ? 1.9 : 1); }
+
+function prendrePouvoir(c) {
+  c.pris = true;
+  const type = choisir(POUVOIRS);
+  pouvoir = { type, reste: type.duree };
+  annonce = { type, vie: 1.8 };
+  son('pouvoir');
+  tremblement = 5;
+  const cy = yDepuisSol(hauteurCube(c));
+  for (let i = 0; i < 30; i++) {
+    const a = Math.random() * Math.PI * 2, v = hasard(100, 380);
+    gouttes.push({ x: c.x, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: hasard(2, 5), couleur: choisir(['#fff', type.couleur, '#ffd700']), vie: hasard(0.5, 1) });
+  }
+}
+
+function casserBouclier() {
+  pouvoir = null;
+  invincible = 1.2;
+  tremblement = 8;
+  son('bouclier');
+  textes.push({ x: lame.x, y: lame.y - 40, txt: 'BOUCLIER CASSÉ !', couleur: '#38bdf8', vie: 1 });
+  for (let i = 0; i < 20; i++) {
+    const a = Math.random() * Math.PI * 2, v = hasard(150, 350);
+    gouttes.push({ x: lame.x, y: lame.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: hasard(2, 4), couleur: '#7dd3fc', vie: 0.7 });
+  }
+}
+
+// ---------- PETITS MONSTRES ----------
+// Pas trop forts : on les bat en leur tombant dessus avec la lame en l'air.
+// Ils ne mordent que si la lame est plantée juste à côté d'eux.
+function majMonstres(dt) {
+  const d = difficulte();
+  for (const mo of monstres) {
+    if (!mo.vivant) continue;
+    mo.pause = Math.max(0, mo.pause - dt);
+    // Ils avancent vers la lame quand elle est proche (les chasseurs encore plus loin et plus vite)
+    const ecart = Math.abs(lame.x - mo.x);
+    const proche = ecart < (mo.chasseur ? 320 : 220);
+    if (proche && mo.pause <= 0) mo.dir = Math.sign(lame.x - mo.x) || 1;
+    const limite = proche ? mo.portee * (mo.chasseur ? 2.2 : 1.5) : mo.portee;
+    mo.x += mo.dir * mo.vitesse * (proche ? (mo.chasseur ? 1.5 : 1.2) : 1) * dt;
+    if (Math.abs(mo.x - mo.x0) > limite) { mo.dir *= -1; mo.x = mo.x0 + Math.sign(mo.x - mo.x0) * limite; }
+    // Ils sautent ! (encore plus souvent quand la lame est près)
+    mo.attente = Math.max(0, (mo.attente || 0) - dt);
+    if (mo.h <= 0) {
+      const lameEnLAir = !lame.auSol && !lame.bascule;
+      const hauteurLame = SOL - 16 - lame.y;
+      if (lameEnLAir && ecart < 200 && hauteurLame > 20 && mo.attente <= 0 && mo.pause <= 0) {
+        // La lame passe au-dessus : il BONDIT pour l'attaquer, même si elle est tout en haut !
+        mo.vh = Math.sqrt(2 * 1500 * (hauteurLame + 15));
+        mo.attente = Math.max(0.7, 1.6 - d * 0.6);
+        mo.prochainSaut = hasard(0.8, 2.4) / (1 + d);
+      } else {
+        mo.prochainSaut -= dt * (proche ? 1.8 : 1);
+        if (mo.prochainSaut <= 0) { mo.vh = mo.forceSaut * hasard(0.8, 1.1); mo.prochainSaut = hasard(0.8, 2.4) / (1 + d); }
+      }
+    }
+    if (mo.h > 0 || mo.vh > 0) {
+      mo.vh -= 1500 * dt; mo.h += mo.vh * dt;
+      if (mo.h <= 0) { mo.h = 0; mo.vh = 0; }
+    }
+    if (mo.pause > 0) continue;
+    // Est-ce qu'un bout de la lame touche le monstre ?
+    const cy = SOL - 16 - mo.h;
+    const s = tailleLame(), c = Math.cos(lame.angle), si = Math.sin(lame.angle);
+    let touche = false, parLaLame = false;
+    for (let t = MANCHE_DEBUT; t <= POINTE; t += 6) {
+      const px = lame.x + c * t * s, py = lame.y + si * t * s;
+      const portee = t < MANCHE_FIN ? 19 + EPAISSEUR_MANCHE / 2 - 4 : 19; // le gros manche se fait toucher plus facilement
+      if (Math.hypot(px - mo.x, py - cy) < portee) { touche = true; if (t >= MANCHE_FIN) parLaLame = true; }
+    }
+    if (!touche) continue;
+    // En l'air, la LAME bat le monstre, même s'il te saute dessus. Le manche, lui, ne lui fait rien.
+    if (!lame.auSol && !lame.bascule && parLaLame) {
+      // La lame lui tombe dessus (elle arrive d'en haut)
+      mo.pv--;
+      if (mo.pv > 0) {
+        // Il encaisse le coup : il en faut encore d'autres !
+        mo.pause = 0.35; son('boing');
+        textes.push({ x: mo.x, y: cy - 34, txt: 'TOUCHÉ ! encore ' + mo.pv, couleur: '#fde047', vie: 0.8 });
+        lame.vy = Math.min(lame.vy, -320);
+        continue;
+      }
+      mo.vivant = false;
+      const pts = 50 * monde(); scoreNiveau += pts;
+      textes.push({ x: mo.x, y: cy - 34, txt: MONSTRE_NOMS[monde() - 1] + ' BATTU ! +' + pts, couleur: '#a3e635', vie: 1 });
+      son('coupe');
+      for (let i = 0; i < 16; i++) { const a = Math.random() * Math.PI * 2, v = hasard(80, 260); gouttes.push({ x: mo.x, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 80, r: hasard(2, 5), couleur: MONSTRE_COULEURS[monde() - 1], vie: hasard(0.4, 0.9) }); }
+      lame.vy = Math.min(lame.vy, -300); // petit rebond
+    } else {
+      // Il te saute dessus ou tu es planté à côté : il mord !
+      mo.pause = 1.2; mo.dir *= -1;
+      textes.push({ x: mo.x, y: cy - 34, txt: 'CROC !', couleur: '#ff5a6a', vie: 0.8 });
+      causeMort = 'monstre';
+      toucherDanger();
+      causeMort = null;
+      if (!enJeu()) return;
+    }
+  }
+}
+
+// ---------- DRAGONS ET OGRES ----------
+// Touche-t-on ce rond ? Renvoie 'lame', 'manche' ou rien (on regarde tout le couteau)
+function contactCouteau(cx, cy, rayon) {
+  const s = tailleLame(), c = Math.cos(lame.angle), si = Math.sin(lame.angle);
+  let res = null;
+  for (let t = MANCHE_DEBUT; t <= POINTE; t += 6) {
+    const r = t < MANCHE_FIN ? rayon + EPAISSEUR_MANCHE / 2 - 4 : rayon;
+    if (Math.hypot(lame.x + c * t * s - cx, lame.y + si * t * s - cy) < r) { if (t >= MANCHE_FIN) return 'lame'; res = 'manche'; }
+  }
+  return res;
+}
+
+function majDragonsEtOgres(dt) {
+  const d = difficulte(), m = monde();
+  // Les dragons volent vers toi et crachent des boules de feu
+  for (const dr of dragons) {
+    if (dr.pv <= 0) continue;
+    dr.pause = Math.max(0, dr.pause - dt);
+    const dx = lame.x - dr.x, proche = Math.abs(dx) < 520;
+    if (proche) { dr.dir = Math.sign(dx) || 1; dr.x += dr.dir * (70 + d * 30) * dt; dr.x = Math.max(dr.x0 - 320, Math.min(dr.x0 + 320, dr.x)); }
+    const cibleH = proche ? Math.max(180, Math.min(470, SOL - lame.y + 70)) : dr.h;
+    dr.h += (cibleH + Math.sin(temps * 2 + dr.phase) * 25 - dr.h) * Math.min(1, dt * 1.5);
+    dr.prochainFeu -= dt;
+    if (dr.prochainFeu <= 0 && proche) {
+      dr.prochainFeu = hasard(1.8, 3) / (0.6 + d * 0.4);
+      const by = yDepuisSol(dr.h), a = Math.atan2(lame.y - by, lame.x - dr.x), v = 260 + d * 60;
+      feux.push({ x: dr.x + Math.cos(a) * 30, y: by + Math.sin(a) * 30, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: 10 });
+      son('saut');
+    }
+    if (dr.pause > 0) continue;
+    const contact = contactCouteau(dr.x, yDepuisSol(dr.h), 30);
+    if (!contact) continue;
+    if (contact === 'lame' && !lame.auSol && !lame.bascule) {
+      dr.pv--; dr.pause = 0.4; lame.vy = -320; son('coupe'); tremblement = 5;
+      if (dr.pv <= 0) {
+        const pts = 150 * m; scoreNiveau += pts;
+        textes.push({ x: dr.x, y: yDepuisSol(dr.h) - 40, txt: 'DRAGON BATTU ! +' + pts, couleur: '#a3e635', vie: 1.2 });
+        for (let i = 0; i < 24; i++) { const a = Math.random() * Math.PI * 2, v = hasard(80, 300); gouttes.push({ x: dr.x, y: yDepuisSol(dr.h), vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: hasard(2, 5), couleur: choisir(['#16a34a', '#ff9a1a', '#fde047']), vie: hasard(0.5, 1) }); }
+      } else textes.push({ x: dr.x, y: yDepuisSol(dr.h) - 40, txt: 'TOUCHÉ ! encore ' + dr.pv, couleur: '#fde047', vie: 0.8 });
+    } else { dr.pause = 1; toucherDanger(); if (!enJeu()) return; }
+  }
+  // Les boules de feu : la lame peut les couper, le manche se fait brûler
+  for (const f of feux) {
+    f.x += f.vx * dt; f.y += f.vy * dt;
+    if (f.y > SOL || f.y < PLAFOND() - 100 || Math.abs(f.x - lame.x) > 1200) { f.fini = true; continue; }
+    const contact = pointDeContact(f.x, f.y, f.r);
+    if (contact === 'lame') { f.fini = true; scoreNiveau += 20; son('coupe'); for (let i = 0; i < 6; i++) gouttes.push({ x: f.x, y: f.y, vx: hasard(-150, 150), vy: hasard(-150, 50), r: hasard(2, 3), couleur: '#ff9a1a', vie: 0.5 }); }
+    else if (contact === 'manche') { f.fini = true; toucherDanger(); if (!enJeu()) return; }
+  }
+  feux = feux.filter(f => !f.fini);
+
+  // Les ogres : énormes, ils marchent vers toi et s'écrasent au sol pour faire des ondes de choc
+  for (const og of ogres) {
+    if (og.pv <= 0) continue;
+    og.pause = Math.max(0, og.pause - dt);
+    const dx = lame.x - og.x, proche = Math.abs(dx) < 520;
+    if (proche && !ogreAnnonce) { ogreAnnonce = true; annonce = { type: { emoji: '👹', nom: 'UN OGRE', couleur: '#84cc16', aide: 'Frappe-le ' + og.pv + ' fois avec la lame !' }, vie: 2.2 }; }
+    if (proche && og.h <= 0 && og.pause <= 0) { og.dir = Math.sign(dx) || 1; og.x += og.dir * (50 + d * 20) * dt; og.x = Math.max(og.x0 - 260, Math.min(og.x0 + 260, og.x)); }
+    og.prochainEcrase -= dt;
+    if (og.prochainEcrase <= 0 && og.h <= 0 && proche) { og.vh = 620; og.ecrase = true; og.prochainEcrase = hasard(2.5, 4) / (1 + (m - 6) * 0.15); }
+    if (og.h > 0 || og.vh > 0) {
+      og.vh -= 1500 * dt; og.h += og.vh * dt;
+      if (og.h <= 0) {
+        og.h = 0; og.vh = 0;
+        if (og.ecrase) { og.ecrase = false; tremblement = 12; son('aie'); ondes.push({ x: og.x - 36, dir: -1 }, { x: og.x + 36, dir: 1 }); poussiere(og.x, SOL); }
+      }
+    }
+    if (og.pause > 0) continue;
+    const contact = contactCouteau(og.x, SOL - 36 - og.h, 36);
+    if (!contact) continue;
+    lame.dir = lame.x < og.x ? -1 : 1;
+    if (contact === 'lame' && !lame.auSol && !lame.bascule) {
+      og.pv--; og.pause = 0.45; tremblement = 7; son('coupe');
+      lame.vx = lame.dir * 260; lame.vy = -380;
+      if (og.pv <= 0) {
+        const pts = 500 * m; scoreNiveau += pts;
+        textes.push({ x: og.x, y: SOL - 110, txt: 'OGRE BATTU ! +' + pts, couleur: '#a3e635', vie: 1.4 });
+        son('multi');
+        for (let i = 0; i < 40; i++) { const a = Math.random() * Math.PI * 2, v = hasard(100, 380); gouttes.push({ x: og.x, y: SOL - 40, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: hasard(3, 6), couleur: choisir(['#65a30d', '#84cc16', '#fde047']), vie: hasard(0.6, 1.2) }); }
+      } else textes.push({ x: og.x, y: SOL - 110, txt: 'TOUCHÉ ! encore ' + og.pv, couleur: '#fde047', vie: 0.8 });
+    } else {
+      og.pause = 1;
+      lame.vx = lame.dir * 260; lame.vy = -360; lame.auSol = false; lame.plante = false; lame.bascule = false;
+      toucherDanger(); if (!enJeu()) return;
+    }
+  }
+  // Les ondes de choc des ogres glissent sur le sol
+  for (const o of ondes) {
+    o.x += o.dir * 380 * dt;
+    if (Math.abs(o.x - lame.x) > 1200) { o.fini = true; continue; }
+    const s = tailleLame(), sin = Math.sin(lame.angle);
+    const basLame = Math.max(lame.y + sin * POINTE * s, lame.y + sin * MANCHE_DEBUT * s, lame.y + 7);
+    if (basLame > SOL - 34 && Math.abs(lame.x - o.x) < 26) { o.fini = true; toucherDanger(); if (!enJeu()) return; }
+  }
+  ondes = ondes.filter(o => !o.fini);
+}
+
+// ---------- MÉTÉORITES ----------
+// De temps en temps, une météorite tombe devant toi. Personne ne sait où elle va atterrir !
+function majMeteores(dt) {
+  prochainMeteore -= dt;
+  if (prochainMeteore <= 0 && lame.x > 500 && lame.x < finNiveau - 900) {
+    const m = monde();
+    prochainMeteore = Math.max(2.2, 9 - m * 0.7) * hasard(0.8, 1.3);
+    // De plus en plus rapides, de plus en plus grosses, et plusieurs à la fois dans les mondes durs
+    const combien = 1 + Math.floor((m - 1) / 3) + (Math.random() < 0.3 && m >= 5 ? 1 : 0);
+    for (let i = 0; i < combien; i++) {
+      const cible = lame.x + hasard(100, 460), duree = Math.max(0.65, 1.35 - m * 0.07) * hasard(0.9, 1.1);
+      const y0 = PLAFOND() - 60 - i * 80;
+      meteores.push({ x: cible + 320, y: y0, vx: -320 / duree, vy: (SOL - y0) / duree, cible, r: 14 + m * 1.3 });
+    }
+  }
+  for (const me of meteores) {
+    me.x += me.vx * dt; me.y += me.vy * dt;
+    if (me.y >= SOL - 12) {
+      // BOUM au sol
+      me.fini = true; son('clac'); tremblement = 6;
+      for (let i = 0; i < 20; i++) { const a = -Math.random() * Math.PI, v = hasard(100, 320); gouttes.push({ x: me.cible, y: SOL - 4, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: hasard(2, 5), couleur: choisir(['#ff9a1a', '#ffd166', '#7c2d12']), vie: hasard(0.4, 0.9) }); }
+      const s = tailleLame(), sin = Math.sin(lame.angle);
+      const basLame = Math.max(lame.y + sin * POINTE * s, lame.y + sin * MANCHE_DEBUT * s, lame.y + 7);
+      const zone = 30 + me.r; // l'explosion est plus large pour les grosses météorites
+      if (Math.abs(lame.x - me.cible) < zone && basLame > SOL - zone) { toucherDanger(); if (!enJeu()) return; }
+      continue;
+    }
+    // Touché en plein vol ?
+    const s = tailleLame(), c = Math.cos(lame.angle), si = Math.sin(lame.angle);
+    for (let t = MANCHE_DEBUT; t <= POINTE; t += 8) {
+      if (Math.hypot(lame.x + c * t * s - me.x, lame.y + si * t * s - me.y) < me.r + 5) { me.fini = true; toucherDanger(); if (!enJeu()) return; break; }
+    }
+  }
+  meteores = meteores.filter(me => !me.fini);
+}
+
+function positionChauve(o) {
+  return { x: o.x + Math.sin(temps * 1.8 + o.phase) * 90, y: yDepuisSol(o.h + Math.sin(temps * 3.6 + o.phase) * 40) };
+}
+function phaseLaser(o) { return (temps + o.decal) % o.periode; }
+function laserAllume(o) { return phaseLaser(o) < 1.0; }
+
+// Touché par un danger : le bouclier protège, sinon c'est perdu
+function toucherDanger() {
+  if (invincible > 0) return;
+  if (aLePouvoir('bouclier')) { casserBouclier(); return; }
+  if (etat === 'boss' && coeurs > 1) {
+    // Contre un boss, on a plusieurs cœurs
+    coeurs--; invincible = 1.4; tremblement = 10; son('aie');
+    textes.push({ x: lame.x, y: lame.y - 40, txt: '-1 ❤️', couleur: '#ff5a6a', vie: 1 });
+    return;
+  }
+  if (viesBonus > 0) {
+    // Une vie en plus (gagnée avec un cœur caché) nous sauve
+    viesBonus--; invincible = 1.6; tremblement = 10; son('aie');
+    textes.push({ x: lame.x, y: lame.y - 40, txt: '-1 VIE ❤️', couleur: '#ff5a8a', vie: 1.2 });
+    return;
+  }
+  perdre();
+}
+
+function majGlacon(o, dt) {
+  if (o.casse) return;
+  if (!o.tombe && lame.x > o.x - (o.declenche || 170) && lame.x < o.x + 20) o.tombe = true;
+  if (o.tombe) {
+    o.vy += 1800 * dt; o.chute += o.vy * dt;
+    if (PLAFOND() + o.chute + o.long >= SOL) {
+      o.casse = true; son('clac');
+      for (let i = 0; i < 14; i++) gouttes.push({ x: o.x, y: SOL - 4, vx: hasard(-160, 160), vy: hasard(-260, -60), r: hasard(2, 4), couleur: o.type === 'coco' ? '#8a5a2b' : '#dff3ff', vie: hasard(0.4, 0.8) });
+    }
+  }
+}
+
+// ---------- LES BOSS ----------
+function creerBoss() {
+  const c = BOSS[monde() - 1];
+  boss = { ...c, pvMax: c.pv, x: ARENE * 0.7, h: 280, t: 0, invu: 0, contact: 0, prochainTir: 2.5, prochainEcrase: c.ecrase || 0,
+    phase: 'vole', phaseT: 0, bouclierActif: false, prochainBouclier: c.bouclier || 0, mort: false,
+    prochainePluie: c.pluie || 0, prochainEclair: c.eclairs || 0 };
+  lame.x = 120;
+  coeurs = c.coeurs;
+  timerCubeBoss = 8;
+  annonce = { type: { emoji: '👑', nom: c.nom, couleur: '#ff5a6a', aide: 'Frappe-le avec la lame ! Le manche ne lui fait rien.' }, vie: 2.8 };
+}
+
+function majBoss(dt) {
+  const b = boss;
+  b.t += dt; b.invu = Math.max(0, b.invu - dt); b.contact = Math.max(0, b.contact - dt);
+
+  // Déplacement : il vole en faisant des vagues... ou il s'écrase au sol !
+  if (b.phase === 'vole') {
+    const cibleX = ARENE * 0.6 + Math.sin(b.t * 0.7 * b.vitesse) * ARENE * 0.28;
+    const cibleH = 270 + Math.sin(b.t * 1.3 * b.vitesse) * 90;
+    b.x += (cibleX - b.x) * Math.min(1, dt * 2);
+    b.h += (cibleH - b.h) * Math.min(1, dt * 2);
+    if (b.ecrase) {
+      b.prochainEcrase -= dt;
+      if (b.prochainEcrase <= 0) { b.phase = 'chute'; b.vh = 0; }
+    }
+  } else if (b.phase === 'chute') {
+    b.vh -= 2600 * dt; b.h += b.vh * dt;
+    if (b.h <= b.r) {
+      // BOUM ! Deux ondes de choc partent sur le sol : il faut sauter par-dessus
+      b.h = b.r; b.phase = 'pose'; b.phaseT = 0.8;
+      tremblement = 14; son('aie');
+      ondes.push({ x: b.x - b.r, dir: -1 }, { x: b.x + b.r, dir: 1 });
+      poussiere(b.x, SOL); poussiere(b.x - 30, SOL); poussiere(b.x + 30, SOL);
+    }
+  } else if (b.phase === 'pose') {
+    b.phaseT -= dt;
+    if (b.phaseT <= 0) { b.phase = 'vole'; b.prochainEcrase = b.ecrase * hasard(0.8, 1.2); }
+  }
+
+  // Bouclier (seulement le Roi Cosmos) : pendant un moment, on ne peut pas le toucher
+  if (b.bouclier) {
+    b.prochainBouclier -= dt;
+    if (!b.bouclierActif && b.prochainBouclier <= 0) { b.bouclierActif = true; b.prochainBouclier = 2.2; }
+    else if (b.bouclierActif && b.prochainBouclier <= 0) { b.bouclierActif = false; b.prochainBouclier = b.bouclier * hasard(0.8, 1.2); }
+  }
+
+  // Il tire des graines piquantes vers la lame
+  b.prochainTir -= dt;
+  if (b.prochainTir <= 0 && b.phase === 'vole') {
+    b.prochainTir = b.tir * hasard(0.85, 1.15);
+    const by = yDepuisSol(b.h);
+    const vise = Math.atan2(lame.y - by, lame.x - b.x);
+    for (let i = 0; i < b.nbTirs; i++) {
+      const a = vise + (i - (b.nbTirs - 1) / 2) * 0.24;
+      projectiles.push({ x: b.x + Math.cos(a) * b.r, y: by + Math.sin(a) * b.r, vx: Math.cos(a) * b.vTir, vy: Math.sin(a) * b.vTir, r: 9, guide: b.guide });
+    }
+    son('saut');
+  }
+
+  // Pluie : des projectiles tombent du plafond un peu partout
+  if (b.pluie) {
+    b.prochainePluie -= dt;
+    if (b.prochainePluie <= 0) {
+      b.prochainePluie = b.pluie * hasard(0.85, 1.15);
+      for (let i = 0; i < 4; i++) projectiles.push({ x: hasard(60, ARENE - 60), y: PLAFOND() - hasard(0, 120), vx: 0, vy: hasard(240, 320), r: 11, guide: 0 });
+    }
+  }
+  // Éclairs : un trait d'avertissement apparaît là où tu es... puis ça frappe !
+  if (b.eclairs) {
+    b.prochainEclair -= dt;
+    if (b.prochainEclair <= 0) { b.prochainEclair = b.eclairs * hasard(0.85, 1.15); eclairs.push({ x: lame.x, avert: 0.8, actif: 0.3 }); }
+  }
+  for (const e of eclairs) {
+    if (e.avert > 0) { e.avert -= dt; if (e.avert <= 0) { son('aie'); tremblement = 5; } continue; }
+    e.actif -= dt;
+    if (e.actif <= 0) { e.fini = true; continue; }
+    // Est-ce qu'un bout de la lame est dans l'éclair ?
+    const s = tailleLame(), c = Math.cos(lame.angle), si = Math.sin(lame.angle);
+    for (let t = MANCHE_DEBUT; t <= POINTE; t += 8) {
+      if (Math.abs(lame.x + c * t * s - e.x) < 18) { e.fini = true; toucherDanger(); if (etat !== 'boss') return; break; }
+    }
+  }
+  eclairs = eclairs.filter(e => !e.fini);
+
+  // Les graines : la lame peut les couper, mais le manche se fait toucher !
+  for (const p of projectiles) {
+    if (p.guide) {
+      const a = Math.atan2(p.vy, p.vx), cible = Math.atan2(lame.y - p.y, lame.x - p.x);
+      let diff = ((cible - a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+      const na = a + Math.max(-p.guide * dt, Math.min(p.guide * dt, diff)), v = Math.hypot(p.vx, p.vy);
+      p.vx = Math.cos(na) * v; p.vy = Math.sin(na) * v;
+    }
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    if (p.y > SOL || p.x < -50 || p.x > ARENE + 50 || p.y < PLAFOND() - 100) { p.fini = true; continue; }
+    const contact = pointDeContact(p.x, p.y, p.r);
+    if (contact === 'lame') {
+      p.fini = true; scoreNiveau += 20; son('coupe');
+      for (let i = 0; i < 6; i++) gouttes.push({ x: p.x, y: p.y, vx: hasard(-150, 150), vy: hasard(-150, 50), r: hasard(2, 3), couleur: b.tirCouleur, vie: 0.5 });
+    } else if (contact === 'manche') { p.fini = true; toucherDanger(); if (etat !== 'boss') return; }
+  }
+  projectiles = projectiles.filter(p => !p.fini);
+
+  // Les ondes de choc glissent sur le sol
+  for (const o of ondes) {
+    o.x += o.dir * 380 * dt;
+    if (o.x < -40 || o.x > ARENE + 40) { o.fini = true; continue; }
+    const s = tailleLame(), sin = Math.sin(lame.angle);
+    const basLame = Math.max(lame.y + sin * POINTE * s, lame.y + sin * MANCHE_DEBUT * s, lame.y + 7);
+    if (basLame > SOL - 34 && Math.abs(lame.x - o.x) < 26) { o.fini = true; toucherDanger(); if (etat !== 'boss') return; }
+  }
+  ondes = ondes.filter(o => !o.fini);
+
+  // La lame touche le boss
+  const contact = b.contact > 0 ? null : pointDeContact(b.x, yDepuisSol(b.h), b.r);
+  if (contact) {
+    b.contact = 0.35;
+    if (contact === 'lame' && b.invu <= 0 && !b.bouclierActif) {
+      b.pv--; b.invu = 0.5; tremblement = 7;
+      const pts = 100 * monde(); scoreNiveau += pts;
+      textes.push({ x: b.x, y: yDepuisSol(b.h) - b.r - 20, txt: 'TOUCHÉ ! +' + pts, couleur: '#ffd700', vie: 1 });
+      son('coupe');
+      for (let i = 0; i < 16; i++) { const a = Math.random() * Math.PI * 2, v = hasard(100, 320); gouttes.push({ x: lame.x, y: lame.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: hasard(2, 5), couleur: b.couleur, vie: hasard(0.4, 0.8) }); }
+      if (b.pv <= 0) { battreBoss(); return; }
+    } else {
+      son('boing');
+      textes.push({ x: lame.x, y: lame.y - 40, txt: b.bouclierActif ? 'BOUCLIER !' : 'BOING !', couleur: '#7cf', vie: 0.7 });
+    }
+    // La lame rebondit sur le boss
+    lame.dir = lame.x < b.x ? -1 : 1;
+    lame.vx = lame.dir * 300; lame.vy = -380;
+    lame.vrille = Math.abs(lame.vrille || REGLAGES.vrille) * lame.dir;
+    lame.auSol = false; lame.plante = false; lame.bascule = false;
+  }
+
+  // De temps en temps, un cube mystère apparaît pour t'aider
+  timerCubeBoss -= dt;
+  if (timerCubeBoss <= 0 && !cubes.some(c => !c.pris)) {
+    cubes.push({ x: hasard(150, ARENE - 150), h: hasard(120, 330), pris: false });
+    timerCubeBoss = 15;
+  }
+}
+
+function battreBoss() {
+  const b = boss;
+  b.mort = true;
+  tremblement = 18; son('multi');
+  for (let i = 0; i < 60; i++) { const a = Math.random() * Math.PI * 2, v = hasard(100, 500); gouttes.push({ x: b.x, y: yDepuisSol(b.h), vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: hasard(3, 7), couleur: choisir([b.couleur, '#ffd700', '#fff', '#ff7ae0']), vie: hasard(0.8, 1.6) }); }
+  projectiles = []; ondes = []; eclairs = [];
+  const bonus = 1000 * monde();
+  scoreNiveau += bonus;
+  scoreTotal += scoreNiveau;
+  debloquer(niveau + 1);
+  verifierRecord();
+  timerEtat = 0;
+  etat = monde() === MONDES.length ? 'fin' : 'victoireBoss';
+}
+
+// ---------- LES COMMENTAIRES QUAND ON MEURT (pour bien t'énerver 😈) ----------
+let causeMort = null, commentaireMort = '';
+const COMMENTAIRES = [
+  'Tu es nul... 😂', 'Coup dur.', 'Force à toi 💪', 'Aïe aïe aïe...', 'C\'était facile pourtant !',
+  'Même ma grand-mère fait mieux 👵', 'Le couteau a honte de toi 🔪', 'Les fruits rigolent de toi 🍎😂',
+  'Retour au Monde 1, bisous 👋', 'Essaie avec les yeux ouverts 👀', 'Tu y étais presque... ou pas.',
+  'Même un poisson rouge aurait sauté 🐟', 'Allez, on recommence TOUT 😇', 'Tu veux un mouchoir ? 🤧',
+  'GG... pour l\'obstacle.', 'C\'est un jeu pour les bébés, pourtant 👶', 'Le bouton, c\'est pour SAUTER 🙃',
+  'Tes doigts sont en vacances ?', 'Même pas mal ? Si, un peu.', 'On t\'a vu. Tout le monde t\'a vu.',
+  'Plus jamais ça... (tu vas recommencer)', 'Ton record pleure en silence 😢', 'Tout ça pour ça !',
+];
+const COMMENTAIRES_CAUSE = {
+  monstre: ['Battu par un petit monstre... la honte 😂', 'Le monstre te dit merci 👾', 'Il faisait 3 cm, ce monstre.'],
+  moisi: ['Il était MOISI, tu l\'as pas vu ? 🤢', 'Beurk ! Tu as mangé du moisi.', 'Regarde les taches, la prochaine fois 🔍'],
+  boss: ['Le boss rigole encore 😈', 'Le boss n\'a même pas transpiré.', 'Le boss a pris une photo de toi 📸'],
+  presque: ['À DEUX SAUTS DE LA FIN ! 😂😂', 'Tu voyais déjà le mur... perdu !', 'Si près... et pourtant si loin.'],
+};
+
+function perdre() {
+  // On choisit un commentaire qui va bien avec la façon dont on est mort
+  let liste = COMMENTAIRES;
+  if (etat === 'boss') liste = COMMENTAIRES_CAUSE.boss;
+  else if (causeMort && COMMENTAIRES_CAUSE[causeMort] && Math.random() < 0.7) liste = COMMENTAIRES_CAUSE[causeMort];
+  else if (finNiveau && lame.x / finNiveau > 0.85 && Math.random() < 0.7) liste = COMMENTAIRES_CAUSE.presque;
+  commentaireMort = choisir(liste);
+  causeMort = null;
+  etat = 'perdu'; timerEtat = 0;
+  debloque = 1; // tous les mondes se referment : il faut tout refaire !
+  tremblement = 12;
+  son('aie');
+  scoreTotal += scoreNiveau; // on garde les fruits, mais pas de multiplicateur
+  verifierRecord();
+}
+
+// Est-ce que la lame touche ce rond ? Renvoie 'lame', 'manche' ou rien
+function pointDeContact(px, py, rayon) {
+  const s = tailleLame(), c = Math.cos(lame.angle), si = Math.sin(lame.angle);
+  const dx = px - lame.x, dy = py - lame.y;
+  const long = dx * c + dy * si, cote = -dx * si + dy * c;
+  const t = Math.max(MANCHE_DEBUT, Math.min(POINTE, long / s)); // point le plus proche sur la lame
+  const ecart = Math.hypot(long - t * s, cote);
+  if (ecart > rayon + 9 * s) return null;
+  return t < MANCHE_FIN ? 'manche' : 'lame';
+}
+
+// Quand on coupe un fruit du bas d'une pile, ceux du dessus tombent (et rebondissent un peu)
+function faireTomberLesFruits(dt) {
+  const bases = {};
+  for (const f of fruits) {
+    if (f.coupe || f.aimante) continue;
+    const rv = rayonVertical(f.type);
+    const repos = (bases[f.pile] || 0) + rv;
+    if (f.h > repos + 0.5 || f.vh > 0) {
+      f.vh -= 1500 * dt;
+      f.h += f.vh * dt;
+      if (f.h <= repos) { f.h = repos; f.vh = Math.abs(f.vh) > 120 ? -f.vh * 0.25 : 0; if (f.vh) son('plop'); }
+    } else { f.h = repos; f.vh = 0; }
+    bases[f.pile] = f.h + rv;
+  }
+}
+
+// Un petit nuage de poussière quand la lame se plante
+function poussiere(x, y) {
+  for (let i = 0; i < 8; i++) gouttes.push({ x: x + hasard(-10, 10), y, vx: hasard(-120, 120), vy: hasard(-160, -40), r: hasard(2, 4), couleur: '#a07850', vie: hasard(0.3, 0.6) });
+}
+
+function rebondirSurMur() {
+  lame.vx = -320;                // la lame repart en arrière...
+  lame.vy = -420;                // ...et un peu vers le haut
+  lame.auSol = false; lame.plante = false; lame.bascule = false;
+  lame.x = finNiveau - 75 * tailleLame();
+  tremblement = 5;
+  son('boing');
+  textes.push({ x: finNiveau - 90, y: lame.y - 40, txt: 'BOING ! Réessaie', couleur: '#7cf', vie: 1.1 });
+}
+
+function toucherLeMur() {
+  // Quelle zone du mur est à la hauteur de la lame ?
+  // On regarde à quelle hauteur la pointe est plantée
+  const s = tailleLame();
+  const hauteur = SOL - (lame.y + Math.sin(lame.angle) * POINTE * s);
+  let base = 0, zone = murOrdre[0];
+  for (const i of murOrdre) {
+    if (hauteur >= base && hauteur < base + MULTI_TAILLES[i]) { zone = i; break; }
+    base += MULTI_TAILLES[i];
+    zone = i; // si on est tout en haut, c'est la dernière case
+  }
+  multiObtenu = MULTIS[zone];
+  lame.x = finNiveau - Math.cos(lame.angle) * POINTE * s + 6; // la pointe plantée dans le mur
+  scoreTotal += scoreNiveau * multiObtenu;
+  debloquer(niveau + 1);
+  etat = 'resultat'; timerEtat = 0;
+  son('multi');
+  tremblement = 6;
+  verifierRecord();
+}
+
+function verifierRecord() {
+  if (scoreTotal > record) {
+    record = scoreTotal; nouveauRecord = true;
+    localStorage.setItem('coupeFruits.record', String(record));
+  }
+}
+
+// ---------- DESSIN ----------
+function dessiner() {
+  ctx.setTransform(dpr * echelle, 0, 0, dpr * echelle, 0, 0);
+  const tx = tremblement > 0 ? (Math.random() - .5) * tremblement : 0;
+  const ty = tremblement > 0 ? (Math.random() - .5) * tremblement : 0;
+
+  dessinerCiel();
+  ctx.save();
+  ctx.translate(tx, ty);
+  dessinerCollines();
+
+  ctx.save();
+  ctx.translate(-camX, 0);
+  dessinerSol();
+  if (enJeu() || etat === 'resultat' || etat === 'perdu' || etat === 'victoireBoss' || etat === 'fin') {
+    if (!boss && finNiveau) dessinerMur();
+    if (boss) dessinerArene();
+    for (const o of obstacles) if (o.x > camX - 100 && o.x < camX + W + 100) dessinerObstacle(o);
+    for (const f of fruits) if (!f.coupe && f.x > camX - 60 && f.x < camX + W + 60) {
+      dessinerFruit(f.type, f.x, yDepuisSol(f.h), f.rot, 0);
+      if (f.moisi) {
+        // Juste quelques petites taches de moisissure
+        ctx.fillStyle = 'rgba(70,80,40,.85)';
+        for (const [tx, ty, tr] of f.taches) { ctx.beginPath(); ctx.arc(f.x + tx * f.type.r, yDepuisSol(f.h) + ty * f.type.r, tr, 0, Math.PI * 2); ctx.fill(); }
+      }
+    }
+    for (const m of morceaux) { ctx.globalAlpha = Math.min(1, m.vie * 2); dessinerFruit(m.type, m.x, m.y, m.rot, m.cote, m.angleCoupe); }
+    ctx.globalAlpha = 1;
+    for (const g of gouttes) { ctx.globalAlpha = Math.min(1, g.vie * 2); ctx.fillStyle = g.couleur; ctx.beginPath(); ctx.arc(g.x, g.y, g.r, 0, Math.PI * 2); ctx.fill(); }
+    ctx.globalAlpha = 1;
+    for (const c of cubes) if (!c.pris && c.x > camX - 60 && c.x < camX + W + 60) dessinerCube(c.x, yDepuisSol(hauteurCube(c)));
+    for (const mo of monstres) if (mo.vivant && mo.x > camX - 60 && mo.x < camX + W + 60) dessinerMonstre(mo);
+    for (const me of meteores) dessinerMeteore(me);
+    if (!boss) dessinerDragonsEtOgres();
+    if (coeurCache && !coeurCache.pris) dessinerCoeurCache(coeurCache.x, yDepuisSol(coeurCache.h));
+    if (boss) dessinerBossEtAttaques();
+    if (!(invincible > 0 && Math.floor(temps * 20) % 2)) {
+      // On cache la partie de la lame qui est sous la terre
+      ctx.save();
+      ctx.beginPath(); ctx.rect(camX - 200, PLAFOND() - 400, W + 400, SOL - PLAFOND() + 400); ctx.clip();
+      dessinerLame(lame.x, lame.y, lame.angle, tailleLame());
+      ctx.restore();
+      if (lame.plante) {
+        // La fente dans la terre, là où la lame entre, et un petit tas de terre autour
+        const sin = Math.sin(lame.angle) || 1;
+        const xe = lame.x + Math.cos(lame.angle) * (SOL - lame.y) / sin;
+        ctx.fillStyle = '#2b1a0e'; ctx.fillRect(xe - 5, SOL - 1, 10, 4);
+        ctx.fillStyle = '#7a5230';
+        ctx.beginPath(); ctx.ellipse(xe - 9, SOL, 6, 3.5, 0, Math.PI, 0); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(xe + 9, SOL, 6, 3.5, 0, Math.PI, 0); ctx.fill();
+      }
+    }
+    if (aLePouvoir('bouclier')) {
+      ctx.strokeStyle = `rgba(56,189,248,${0.6 + 0.3 * Math.sin(temps * 8)})`; ctx.lineWidth = 4;
+      ctx.fillStyle = 'rgba(56,189,248,.15)';
+      ctx.beginPath(); ctx.arc(lame.x, lame.y, 46 * tailleLame(), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+    if (aLePouvoir('aimant')) {
+      ctx.strokeStyle = 'rgba(244,63,94,.25)'; ctx.lineWidth = 2;
+      const r = 60 + (temps * 120) % 200;
+      ctx.beginPath(); ctx.arc(lame.x, lame.y, r, 0, Math.PI * 2); ctx.stroke();
+    }
+    for (const t of textes) { ctx.globalAlpha = Math.min(1, t.vie * 2); texte(t.txt, t.x, t.y, 18, t.couleur, 'center'); }
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+  ctx.restore();
+
+  // Dans la grotte, il fait tout noir sauf autour de la lame
+  if (theme().nuit && (enJeu() || etat === 'perdu' || etat === 'resultat')) {
+    const lx = lame.x - camX, ly = lame.y;
+    const g = ctx.createRadialGradient(lx, ly, 60, lx, ly, 260);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.93)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
+
+  dessinerInterface();
+}
+
+function dessinerCiel() {
+  const th = theme();
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, th.ciel[0]); g.addColorStop(0.55, th.ciel[1]); g.addColorStop(1, th.ciel[2]);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // Étoiles
+  ctx.fillStyle = 'rgba(255,255,255,.7)';
+  for (let i = 0; i < (th.etoiles ? 40 : 0); i++) {
+    const sx = ((i * 137.5 - camX * 0.05) % W + W) % W, sy = (i * 71.3) % (H * 0.5);
+    ctx.globalAlpha = 0.3 + 0.5 * Math.abs(Math.sin(temps + i));
+    ctx.fillRect(sx, sy, 2, 2);
+  }
+  ctx.globalAlpha = 1;
+  // Soleil
+  ctx.fillStyle = th.soleil;
+  ctx.beginPath(); ctx.arc(W * 0.75, SOL - 180, 60, 0, Math.PI * 2); ctx.fill();
+  if (th === MONDES[4]) { // un anneau de planète dans l'espace
+    ctx.strokeStyle = 'rgba(240,200,255,.6)'; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.ellipse(W * 0.75, SOL - 180, 100, 22, -0.3, 0, Math.PI * 2); ctx.stroke();
+  }
+}
+
+function dessinerCollines() {
+  const th = theme();
+  const couches = [{ v: 0.15, c: th.collines[0], h: 160 }, { v: 0.35, c: th.collines[1], h: 100 }];
+  for (const k of couches) {
+    ctx.fillStyle = k.c;
+    ctx.beginPath(); ctx.moveTo(0, H);
+    for (let x = 0; x <= W + 20; x += 20) {
+      const wx = x + camX * k.v;
+      ctx.lineTo(x, SOL - k.h + Math.sin(wx * 0.006) * 30 + Math.sin(wx * 0.017) * 15);
+    }
+    ctx.lineTo(W, H); ctx.fill();
+  }
+}
+
+function dessinerSol() {
+  const th = theme();
+  ctx.fillStyle = th.herbe; ctx.fillRect(camX - 50, SOL, W + 100, 14);
+  ctx.fillStyle = th.terre; ctx.fillRect(camX - 50, SOL + 14, W + 100, H - SOL);
+  ctx.fillStyle = th.terreFonce;
+  const debut = Math.floor((camX - 50) / 80) * 80;
+  for (let x = debut; x < camX + W + 50; x += 80) { ctx.fillRect(x + 10, SOL + 28, 26, 8); ctx.fillRect(x + 50, SOL + 46, 18, 6); }
+  // Ligne d'arrivée de la zone bonus
+  if (enJeu() && finNiveau && !boss) {
+    const xb = finNiveau - 500;
+    ctx.fillStyle = 'rgba(255,215,0,.25)'; ctx.fillRect(xb, PLAFOND(), 4, HAUTEUR_JEU);
+    texte('ZONE BONUS ! VISE LE x10 🎯', xb + 12, PLAFOND() + 120, 16, '#ffd700', 'left');
+  }
+}
+
+function dessinerMur() {
+  const x = finNiveau;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x, PLAFOND(), 140, HAUTEUR_JEU); ctx.clip();
+  {
+    let base = 0;
+    for (const i of murOrdre) {
+      const taille = MULTI_TAILLES[i];
+      const yBas = SOL - base;
+      const yHaut = yBas - taille;
+      ctx.fillStyle = MULTI_COULEURS[i];
+      ctx.fillRect(x, yHaut, 140, taille);
+      ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.lineWidth = 3; ctx.strokeRect(x, yHaut, 140, taille);
+      if (etat === 'resultat' && MULTIS[i] === multiObtenu) { ctx.fillStyle = `rgba(255,255,255,${0.3 + 0.3 * Math.sin(temps * 10)})`; ctx.fillRect(x, yHaut, 140, taille); }
+      texte('x' + MULTIS[i], x + 70, yHaut + taille / 2 + 11, taille < 80 ? 26 : 34, '#fff', 'center');
+      base += taille;
+    }
+  }
+  ctx.restore();
+  ctx.strokeStyle = '#ffd700'; ctx.lineWidth = 4; ctx.strokeRect(x, PLAFOND(), 140, HAUTEUR_JEU);
+}
+
+function dessinerObstacle(o) {
+  if (o.type === 'trou') {
+    // Un trou : on voit le vide en dessous
+    const g = ctx.createLinearGradient(0, SOL, 0, H);
+    g.addColorStop(0, theme().ciel[1]); g.addColorStop(1, theme().ciel[0]);
+    ctx.fillStyle = g; ctx.fillRect(o.x, SOL - 1, o.larg, H - SOL + 2);
+    ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(o.x, SOL - 1, 6, H - SOL); ctx.fillRect(o.x + o.larg - 6, SOL - 1, 6, H - SOL);
+    return;
+  }
+  if (o.type === 'coco') {
+    if (o.casse) return;
+    const cy = PLAFOND() + o.chute + 15;
+    if (!o.tombe) { ctx.strokeStyle = '#3f6212'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(o.x, PLAFOND()); ctx.lineTo(o.x, cy - 12); ctx.stroke(); }
+    ctx.fillStyle = '#6b4423'; ctx.beginPath(); ctx.arc(o.x, cy, 15, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#3b2412'; for (const [dx, dy] of [[-4, -3], [4, -3], [0, 4]]) { ctx.beginPath(); ctx.arc(o.x + dx, cy + dy, 2.2, 0, Math.PI * 2); ctx.fill(); }
+    return;
+  }
+  if (o.type === 'chauve') {
+    const p = positionChauve(o), aile = Math.sin(temps * 18) * 10;
+    ctx.fillStyle = '#2e1065';
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - 26, p.y - 8 + aile); ctx.lineTo(p.x - 16, p.y + 4); ctx.lineTo(p.x - 8, p.y + 2); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + 26, p.y - 8 + aile); ctx.lineTo(p.x + 16, p.y + 4); ctx.lineTo(p.x + 8, p.y + 2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#4c1d95'; ctx.beginPath(); ctx.arc(p.x, p.y, 11, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(p.x - 4, p.y - 2, 2.5, 0, Math.PI * 2); ctx.arc(p.x + 4, p.y - 2, 2.5, 0, Math.PI * 2); ctx.fill();
+    return;
+  }
+  if (o.type === 'laser') {
+    const ph = phaseLaser(o), allume = ph < 1.0, avert = ph > o.periode - 0.5;
+    if (allume) {
+      ctx.fillStyle = 'rgba(255,40,40,.35)'; ctx.fillRect(o.x - 9, PLAFOND(), 18, SOL - PLAFOND());
+      ctx.fillStyle = '#ff6b6b'; ctx.fillRect(o.x - 3, PLAFOND(), 6, SOL - PLAFOND());
+      ctx.fillStyle = '#fff'; ctx.fillRect(o.x - 1, PLAFOND(), 2, SOL - PLAFOND());
+    } else if (avert && Math.floor(temps * 16) % 2) {
+      ctx.fillStyle = 'rgba(255,80,80,.5)'; ctx.fillRect(o.x - 1, PLAFOND(), 2, SOL - PLAFOND());
+    }
+    ctx.fillStyle = '#374151'; ctx.fillRect(o.x - 14, PLAFOND(), 28, 16); ctx.fillRect(o.x - 14, SOL - 12, 28, 12);
+    ctx.fillStyle = allume ? '#ef4444' : avert ? '#f59e0b' : '#22c55e';
+    ctx.beginPath(); ctx.arc(o.x, PLAFOND() + 8, 4, 0, Math.PI * 2); ctx.arc(o.x, SOL - 6, 4, 0, Math.PI * 2); ctx.fill();
+    return;
+  }
+  if (o.type === 'lave') {
+    // Flaque de lave qui bouillonne
+    const g = ctx.createLinearGradient(0, SOL, 0, SOL + 40);
+    g.addColorStop(0, '#ffb020'); g.addColorStop(0.4, '#ff5a1a'); g.addColorStop(1, '#8a1a05');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.roundRect(o.x, SOL - 3, o.larg, H - SOL + 3, 6); ctx.fill();
+    ctx.fillStyle = '#ffe08a';
+    for (let i = 0; i < 4; i++) {
+      const bx = o.x + ((i * 37 + temps * 30) % o.larg), br = 3 + 3 * Math.abs(Math.sin(temps * 3 + i));
+      ctx.beginPath(); ctx.arc(bx, SOL + 4, br, 0, Math.PI * 2); ctx.fill();
+    }
+    return;
+  }
+  if (o.type === 'glacon') {
+    if (o.casse) return;
+    const haut = PLAFOND() + o.chute;
+    const g = ctx.createLinearGradient(o.x - 14, 0, o.x + 14, 0);
+    g.addColorStop(0, '#bfe6ff'); g.addColorStop(0.5, '#ffffff'); g.addColorStop(1, '#8fc9ee');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.moveTo(o.x - 14, haut); ctx.lineTo(o.x + 14, haut); ctx.lineTo(o.x, haut + o.long); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(80,140,190,.6)'; ctx.lineWidth = 1.5; ctx.stroke();
+    return;
+  }
+  if (o.type === 'cactus') {
+    const haut = yDepuisSol(o.haut);
+    ctx.fillStyle = '#3f9d4a';
+    ctx.beginPath(); ctx.roundRect(o.x, haut, o.larg, SOL - haut + 2, [20, 20, 0, 0]); ctx.fill();
+    // Les bras du cactus
+    ctx.beginPath(); ctx.roundRect(o.x - 16, haut + 30, 16, 12, 6); ctx.roundRect(o.x - 16, haut + 10, 12, 30, 6); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(o.x + o.larg, haut + 50, 16, 12, 6); ctx.roundRect(o.x + o.larg + 4, haut + 28, 12, 34, 6); ctx.fill();
+    ctx.strokeStyle = '#2c7a36'; ctx.lineWidth = 2;
+    for (let i = 1; i < 3; i++) { ctx.beginPath(); ctx.moveTo(o.x + i * o.larg / 3, haut + 8); ctx.lineTo(o.x + i * o.larg / 3, SOL); ctx.stroke(); }
+    // Les épines
+    ctx.strokeStyle = '#fff6d0'; ctx.lineWidth = 1.5;
+    for (let y = haut + 10; y < SOL - 6; y += 16) for (const sx of [o.x, o.x + o.larg]) {
+      ctx.beginPath(); ctx.moveTo(sx, y); ctx.lineTo(sx + (sx === o.x ? -7 : 7), y - 3); ctx.stroke();
+    }
+    return;
+  }
+  if (o.type === 'boule') {
+    const oy = yDepuisSol(hauteurBoule(o));
+    ctx.save(); ctx.translate(o.x, oy); ctx.rotate(temps * 2);
+    ctx.fillStyle = '#9aa3b5';
+    for (let i = 0; i < 10; i++) {
+      const a = i / 10 * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a - .2) * o.r * .8, Math.sin(a - .2) * o.r * .8);
+      ctx.lineTo(Math.cos(a) * (o.r + 14), Math.sin(a) * (o.r + 14));
+      ctx.lineTo(Math.cos(a + .2) * o.r * .8, Math.sin(a + .2) * o.r * .8);
+      ctx.fill();
+    }
+    const g = ctx.createRadialGradient(-8, -8, 4, 0, 0, o.r);
+    g.addColorStop(0, '#6b7280'); g.addColorStop(1, '#1f2937');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, o.r, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    return;
+  }
+  const haut = yDepuisSol(o.haut), bas = yDepuisSol(o.bas);
+  ctx.fillStyle = theme().brique; ctx.fillRect(o.x, haut, o.larg, bas - haut);
+  // Briques
+  ctx.strokeStyle = theme().joint; ctx.lineWidth = 2;
+  for (let y = haut; y < bas; y += 24) {
+    ctx.beginPath(); ctx.moveTo(o.x, y); ctx.lineTo(o.x + o.larg, y); ctx.stroke();
+    const decal = (Math.floor((y - haut) / 24) % 2) * (o.larg / 2);
+    ctx.beginPath(); ctx.moveTo(o.x + decal + o.larg / 4, y); ctx.lineTo(o.x + decal + o.larg / 4, Math.min(y + 24, bas)); ctx.stroke();
+  }
+  // Piques au bout
+  ctx.fillStyle = '#d1d5db';
+  const n = Math.floor(o.larg / 15);
+  for (let i = 0; i < n; i++) {
+    const px = o.x + i * (o.larg / n);
+    ctx.beginPath();
+    if (o.type === 'bloc') { ctx.moveTo(px, haut); ctx.lineTo(px + o.larg / n / 2, haut - 14); ctx.lineTo(px + o.larg / n, haut); }
+    else { ctx.moveTo(px, bas); ctx.lineTo(px + o.larg / n / 2, bas + 14); ctx.lineTo(px + o.larg / n, bas); }
+    ctx.fill();
+  }
+}
+
+// Les bords de l'arène du boss
+function dessinerArene() {
+  ctx.fillStyle = 'rgba(0,0,0,.35)';
+  ctx.fillRect(-400, PLAFOND() - 200, 400 + 20, SOL - PLAFOND() + 200);
+  ctx.fillRect(ARENE - 20, PLAFOND() - 200, 400, SOL - PLAFOND() + 200);
+  ctx.fillStyle = '#ffd700';
+  ctx.fillRect(16, PLAFOND(), 4, SOL - PLAFOND()); ctx.fillRect(ARENE - 20, PLAFOND(), 4, SOL - PLAFOND());
+}
+
+function dessinerBossEtAttaques() {
+  const b = boss;
+  // Les éclairs : d'abord un trait qui prévient, puis l'éclair qui frappe
+  for (const e of eclairs) {
+    if (e.avert > 0) {
+      ctx.fillStyle = `rgba(255,255,120,${0.25 + 0.25 * Math.sin(temps * 30)})`; ctx.fillRect(e.x - 18, PLAFOND(), 36, SOL - PLAFOND());
+    } else {
+      ctx.strokeStyle = monde() === 9 ? '#ff6b3b' : '#fffbe0'; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(e.x, PLAFOND());
+      for (let y = PLAFOND(); y < SOL; y += 40) ctx.lineTo(e.x + (Math.random() - 0.5) * 30, y + 40);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,200,.25)'; ctx.fillRect(e.x - 22, PLAFOND(), 44, SOL - PLAFOND());
+    }
+  }
+  // Les ondes de choc
+  for (const o of ondes) {
+    ctx.fillStyle = 'rgba(255,255,255,.75)';
+    ctx.beginPath(); ctx.moveTo(o.x - 22, SOL); ctx.quadraticCurveTo(o.x, SOL - 60, o.x + 22, SOL); ctx.fill();
+    ctx.fillStyle = theme().terre;
+    for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(o.x - o.dir * (10 + i * 12), SOL - 6 - i * 4, 5 - i, 0, Math.PI * 2); ctx.fill(); }
+  }
+  // Les graines piquantes
+  for (const p of projectiles) {
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(temps * 10);
+    ctx.fillStyle = b.tirCouleur;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2, rr = i % 2 ? p.r * 0.6 : p.r * 1.4; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,.4)'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.restore();
+  }
+  if (b.mort) return;
+  const y = yDepuisSol(b.h), r = b.r;
+  ctx.save(); ctx.translate(b.x, y);
+  if (b.invu > 0 && Math.floor(temps * 25) % 2) ctx.globalAlpha = 0.5;
+  const m = monde();
+  if (m === 1) {
+    // MELONATOR : une pastèque géante en colère
+    ctx.fillStyle = '#2f9e44'; ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.85, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#1b6b2a'; ctx.lineWidth = 6;
+    for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.ellipse(0, 0, Math.abs(i) * r * 0.3 + 3, r * 0.85, 0, 0, Math.PI * 2); ctx.stroke(); }
+  } else if (m === 2) {
+    // PHARAON CACTUS : un cactus avec une coiffe de pharaon
+    ctx.fillStyle = '#3f9d4a'; ctx.beginPath(); ctx.roundRect(-r * 0.7, -r, r * 1.4, r * 2, r * 0.6); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(-r * 1.15, -r * 0.2, r * 0.5, r * 0.3, 10); ctx.roundRect(-r * 1.15, -r * 0.7, r * 0.3, r * 0.8, 10); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(r * 0.65, 0, r * 0.5, r * 0.3, 10); ctx.roundRect(r * 0.85, -r * 0.5, r * 0.3, r * 0.8, 10); ctx.fill();
+    ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.moveTo(-r * 0.8, -r * 0.6); ctx.lineTo(0, -r * 1.35); ctx.lineTo(r * 0.8, -r * 0.6); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#2563eb'; for (let i = -1; i <= 1; i++) ctx.fillRect(i * r * 0.3 - 4, -r * 1.0, 8, r * 0.35);
+  } else if (m === 3) {
+    // YÉTI GIVRÉ : une grosse boule de poils blancs avec des cornes de glace
+    ctx.fillStyle = '#bfe6ff'; ctx.beginPath(); ctx.moveTo(-r * 0.6, -r * 0.6); ctx.lineTo(-r * 0.9, -r * 1.3); ctx.lineTo(-r * 0.3, -r * 0.8); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(r * 0.6, -r * 0.6); ctx.lineTo(r * 0.9, -r * 1.3); ctx.lineTo(r * 0.3, -r * 0.8); ctx.fill();
+    ctx.fillStyle = '#f4fbff';
+    ctx.beginPath(); for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2, rr = r * (i % 2 ? 0.92 : 1.05); ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#7fb3d3'; ctx.beginPath(); ctx.ellipse(0, r * 0.1, r * 0.6, r * 0.5, 0, 0, Math.PI * 2); ctx.fill();
+  } else if (m === 4) {
+    // DRAGON DE LAVE : une tête de dragon avec des ailes qui battent
+    const aile = Math.sin(temps * 8) * 0.4;
+    ctx.fillStyle = '#7f1d1d';
+    for (const c of [-1, 1]) { ctx.save(); ctx.scale(c, 1); ctx.rotate(aile); ctx.beginPath(); ctx.moveTo(r * 0.6, -r * 0.2); ctx.lineTo(r * 1.8, -r * 0.9); ctx.lineTo(r * 1.5, -r * 0.1); ctx.lineTo(r * 1.7, r * 0.3); ctx.closePath(); ctx.fill(); ctx.restore(); }
+    ctx.fillStyle = '#c2410c'; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fde68a'; ctx.beginPath(); ctx.moveTo(-r * 0.5, -r * 0.8); ctx.lineTo(-r * 0.7, -r * 1.4); ctx.lineTo(-r * 0.2, -r * 0.9); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(r * 0.5, -r * 0.8); ctx.lineTo(r * 0.7, -r * 1.4); ctx.lineTo(r * 0.2, -r * 0.9); ctx.fill();
+    ctx.fillStyle = '#ff9a1a'; ctx.beginPath(); ctx.ellipse(0, r * 0.45, r * 0.45, r * 0.25, 0, 0, Math.PI * 2); ctx.fill();
+  } else if (m === 5) {
+    // ROI COSMOS : une planète vivante avec une couronne et trois yeux
+    const halo = ctx.createRadialGradient(0, 0, r * 0.5, 0, 0, r * 1.6);
+    halo.addColorStop(0, 'rgba(240,171,252,.5)'); halo.addColorStop(1, 'rgba(240,171,252,0)');
+    ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(0, 0, r * 1.6, 0, Math.PI * 2); ctx.fill();
+    const g = ctx.createRadialGradient(-r * 0.3, -r * 0.3, 5, 0, 0, r);
+    g.addColorStop(0, '#c4b5fd'); g.addColorStop(1, '#4c1d95');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(253,224,71,.8)'; ctx.lineWidth = 6; ctx.beginPath(); ctx.ellipse(0, r * 0.1, r * 1.5, r * 0.3, -0.2, 0.1, Math.PI - 0.1); ctx.stroke();
+    ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.moveTo(-r * 0.6, -r * 0.8);
+    for (let i = 0; i <= 4; i++) { ctx.lineTo(-r * 0.6 + i * r * 0.3, i % 2 ? -r * 0.95 : -r * 1.35); }
+    ctx.lineTo(r * 0.6, -r * 0.8); ctx.closePath(); ctx.fill();
+  } else if (m === 6) {
+    // GORILLE COCO : un énorme gorille brun
+    ctx.fillStyle = '#4a2f18'; ctx.beginPath(); ctx.arc(-r * 0.95, r * 0.2, r * 0.32, 0, Math.PI * 2); ctx.arc(r * 0.95, r * 0.2, r * 0.32, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#6b4423'; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#c69c6d'; ctx.beginPath(); ctx.ellipse(0, r * 0.3, r * 0.6, r * 0.45, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#4a2f18'; ctx.beginPath(); ctx.ellipse(0, -r * 0.4, r * 0.7, r * 0.15, 0, 0, Math.PI * 2); ctx.fill();
+  } else if (m === 7) {
+    // SEIGNEUR ORAGE : un gros nuage noir avec des éclairs
+    ctx.fillStyle = '#334155';
+    for (const [cx2, cy2, cr] of [[-r * 0.6, 0, r * 0.6], [r * 0.6, 0, r * 0.6], [0, -r * 0.35, r * 0.75], [0, r * 0.2, r * 0.7]]) { ctx.beginPath(); ctx.arc(cx2, cy2, cr, 0, Math.PI * 2); ctx.fill(); }
+    ctx.fillStyle = '#facc15';
+    for (const c2 of [-1, 1]) { ctx.beginPath(); ctx.moveTo(c2 * r * 0.4, r * 0.7); ctx.lineTo(c2 * r * 0.55, r * 1.1); ctx.lineTo(c2 * r * 0.45, r * 1.05); ctx.lineTo(c2 * r * 0.6, r * 1.45); ctx.lineTo(c2 * r * 0.3, r * 0.95); ctx.lineTo(c2 * r * 0.42, r * 0.98); ctx.closePath(); ctx.fill(); }
+  } else if (m === 8) {
+    // COMTE VAMPIRUS : une chauve-souris géante avec des crocs
+    const aile = Math.sin(temps * 10) * 0.35;
+    ctx.fillStyle = '#2e1065';
+    for (const c2 of [-1, 1]) { ctx.save(); ctx.scale(c2, 1); ctx.rotate(aile); ctx.beginPath(); ctx.moveTo(r * 0.5, -r * 0.3); ctx.lineTo(r * 2, -r * 0.8); ctx.lineTo(r * 1.7, r * 0.1); ctx.lineTo(r * 1.3, -r * 0.1); ctx.lineTo(r * 1.1, r * 0.4); ctx.lineTo(r * 0.6, r * 0.2); ctx.closePath(); ctx.fill(); ctx.restore(); }
+    ctx.fillStyle = '#581c87'; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-r * 0.7, -r * 0.6); ctx.lineTo(-r * 0.8, -r * 1.3); ctx.lineTo(-r * 0.3, -r * 0.85); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(r * 0.7, -r * 0.6); ctx.lineTo(r * 0.8, -r * 1.3); ctx.lineTo(r * 0.3, -r * 0.85); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(-r * 0.2, r * 0.35); ctx.lineTo(-r * 0.12, r * 0.65); ctx.lineTo(-r * 0.04, r * 0.35); ctx.moveTo(r * 0.04, r * 0.35); ctx.lineTo(r * 0.12, r * 0.65); ctx.lineTo(r * 0.2, r * 0.35); ctx.fill();
+  } else if (m === 9) {
+    // MÉGA-ROBOT : une grosse tête de métal avec une antenne
+    ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(0, -r * 1.35); ctx.stroke();
+    ctx.fillStyle = Math.floor(temps * 4) % 2 ? '#ef4444' : '#fca5a5'; ctx.beginPath(); ctx.arc(0, -r * 1.4, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#64748b'; ctx.beginPath(); ctx.roundRect(-r, -r, r * 2, r * 2, 14); ctx.fill();
+    ctx.fillStyle = '#334155'; ctx.beginPath(); ctx.roundRect(-r * 0.75, -r * 0.45, r * 1.5, r * 0.55, 10); ctx.fill();
+    ctx.fillStyle = '#94a3b8'; for (const c2 of [-1, 1]) for (const c3 of [-1, 1]) { ctx.beginPath(); ctx.arc(c2 * r * 0.8, c3 * r * 0.8, 5, 0, Math.PI * 2); ctx.fill(); }
+  } else {
+    // EMPEREUR DU CHAOS : une boule de feu noire avec plein de cornes
+    const halo = ctx.createRadialGradient(0, 0, r * 0.6, 0, 0, r * 1.7);
+    halo.addColorStop(0, 'rgba(255,40,40,.55)'); halo.addColorStop(1, 'rgba(255,40,40,0)');
+    ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(0, 0, r * 1.7, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#1c0a0a';
+    for (let i = 0; i < 7; i++) { const a = -Math.PI / 2 + (i - 3) * 0.35; ctx.beginPath(); ctx.moveTo(Math.cos(a - 0.12) * r * 0.9, Math.sin(a - 0.12) * r * 0.9); ctx.lineTo(Math.cos(a) * r * 1.55, Math.sin(a) * r * 1.55); ctx.lineTo(Math.cos(a + 0.12) * r * 0.9, Math.sin(a + 0.12) * r * 0.9); ctx.fill(); }
+    const g = ctx.createRadialGradient(-r * 0.3, -r * 0.3, 5, 0, 0, r);
+    g.addColorStop(0, '#7f1d1d'); g.addColorStop(1, '#0a0000');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+  }
+  // Des yeux méchants (trois pour le Roi Cosmos)
+  const yeux = (m === 5 || m === 10) ? [-0.38, 0, 0.38] : [-0.3, 0.3];
+  for (const ex of yeux) {
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(ex * r, -r * 0.15, r * 0.16, 0, Math.PI * 2); ctx.fill();
+    const dx = Math.max(-1, Math.min(1, (lame.x - b.x) / 300)) * r * 0.06;
+    ctx.fillStyle = (m === 4 || m === 10) ? '#facc15' : m === 9 ? '#ef4444' : '#111'; ctx.beginPath(); ctx.arc(ex * r + dx, -r * 0.12, r * 0.08, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#111'; ctx.lineWidth = 4; ctx.beginPath();
+    ctx.moveTo(ex * r - r * 0.16 * Math.sign(ex || 1), -r * 0.4); ctx.lineTo(ex * r + r * 0.12 * Math.sign(ex || 1), -r * 0.3); ctx.stroke();
+  }
+  // La bouche
+  ctx.strokeStyle = '#111'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, r * 0.45, r * 0.25, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+  ctx.globalAlpha = 1;
+  if (b.bouclierActif) {
+    ctx.strokeStyle = `rgba(147,197,253,${0.6 + 0.3 * Math.sin(temps * 10)})`; ctx.lineWidth = 6;
+    ctx.fillStyle = 'rgba(147,197,253,.18)'; ctx.beginPath(); ctx.arc(0, 0, r * 1.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Dessine un fruit entier, centré sur (0, 0)
+function dessinerFruitEntier(t) {
+  if (t.poison) {
+    // Un fruit moisi : peau brun-vert toute terne, avec de grosses taches de moisissure duveteuse
+    ctx.fillStyle = t.peau; ctx.beginPath(); ctx.arc(0, 0, t.r, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#5c5a2a'; ctx.beginPath(); ctx.arc(6, 6, t.r * 0.55, 0, Math.PI * 2); ctx.fill(); // partie toute pourrie
+    for (const [sx, sy, sr] of [[-8, -7, 8], [9, 5, 9], [-6, 10, 6], [10, -10, 5]]) {
+      ctx.fillStyle = 'rgba(214,224,190,.9)'; ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); ctx.fill();   // la moisissure
+      ctx.fillStyle = 'rgba(140,160,110,.9)';
+      for (let i = 0; i < 5; i++) { const a = i * 1.3 + sx; ctx.beginPath(); ctx.arc(sx + Math.cos(a) * sr * 0.5, sy + Math.sin(a) * sr * 0.5, 1.6, 0, Math.PI * 2); ctx.fill(); } // petits points verts
+    }
+    ctx.fillStyle = '#3a2e18'; ctx.fillRect(-2, -t.r - 5, 4, 7); // la queue toute sèche
+  } else if (t.nom === 'etoile') {
+    ctx.fillStyle = t.peau;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 - Math.PI / 2, rr = i % 2 ? t.r * .5 : t.r; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#fff6a8'; ctx.lineWidth = 2; ctx.stroke();
+  } else if (t.nom === 'pasteque') {
+    ctx.fillStyle = t.peau; ctx.beginPath(); ctx.ellipse(0, 0, t.r, t.r * .8, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#1b6b2a'; ctx.lineWidth = 4;
+    for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.ellipse(0, 0, Math.abs(i) * t.r * .3 + 2, t.r * .8, 0, 0, Math.PI * 2); ctx.stroke(); }
+  } else {
+    ctx.fillStyle = t.peau; ctx.beginPath(); ctx.arc(0, 0, t.r, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.3)'; ctx.beginPath(); ctx.arc(-t.r * .35, -t.r * .35, t.r * .3, 0, Math.PI * 2); ctx.fill();
+    if (t.nom === 'pomme' || t.nom === 'orange' || t.nom === 'citron') {
+      ctx.fillStyle = '#5a3a1a'; ctx.fillRect(-2, -t.r - 6, 4, 8);
+      ctx.fillStyle = '#3fae49'; ctx.beginPath(); ctx.ellipse(7, -t.r - 3, 8, 4, -.5, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+}
+
+function dessinerFruit(t, x, y, rot, cote, angleCoupe) {
+  ctx.save(); ctx.translate(x, y);
+  if (angleCoupe !== undefined) {
+    // Moitié coupée dans le sens de la lame : on découpe selon l'angle de la coupe
+    ctx.rotate(rot + angleCoupe);
+    ctx.beginPath(); ctx.rect(cote < 0 ? -t.r - 4 : 0, -t.r - 14, t.r + 4, t.r * 2 + 28); ctx.clip();
+    ctx.save(); ctx.rotate(-angleCoupe);
+    dessinerFruitEntier(t);
+    ctx.restore();
+    ctx.fillStyle = t.chair;
+    ctx.fillRect(-3, -t.r * .9, 6, t.r * 1.8);
+    ctx.restore();
+    return;
+  }
+  ctx.rotate(rot);
+  if (cote === 'haut' || cote === 'bas') {
+    // Coupe horizontale : on garde le haut ou le bas du fruit
+    ctx.beginPath(); ctx.rect(-t.r - 4, cote === 'haut' ? -t.r - 14 : 0, t.r * 2 + 8, t.r + 14); ctx.clip();
+  } else if (cote !== 0) {
+    // Coupe verticale : on ne garde qu'un côté
+    ctx.beginPath(); ctx.rect(cote < 0 ? -t.r - 4 : 0, -t.r - 10, t.r + 4, t.r * 2 + 20); ctx.clip();
+  }
+  dessinerFruitEntier(t);
+  if (cote === 'haut' || cote === 'bas') {
+    // On voit l'intérieur du fruit
+    ctx.fillStyle = t.chair;
+    ctx.fillRect(-t.r * .9, -3, t.r * 1.8, 6);
+  } else if (cote !== 0) {
+    ctx.fillStyle = t.chair;
+    ctx.fillRect(-3, -t.r * .9, 6, t.r * 1.8);
+  }
+  ctx.restore();
+}
+
+// Un tout petit cœur presque transparent, qui brille à peine
+function dessinerMonstre(mo) {
+  const coul = MONSTRE_COULEURS[monde() - 1], m = monde();
+  const pas = mo.h > 0 ? 0 : Math.abs(Math.sin(temps * 10 + mo.phase)) * 3;
+  ctx.save(); ctx.translate(mo.x, SOL - 16 - mo.h - pas); ctx.scale(mo.dir, 1);
+  if (mo.pause > 0 && Math.floor(temps * 20) % 2) ctx.globalAlpha = 0.5;
+  // Les points de vie au-dessus de sa tête (seulement s'il en a plusieurs)
+  if (mo.pvMax > 1) {
+    for (let i = 0; i < mo.pvMax; i++) {
+      ctx.fillStyle = i < mo.pv ? '#ef4444' : 'rgba(0,0,0,.35)';
+      ctx.beginPath(); ctx.arc(((i - (mo.pvMax - 1) / 2) * 8) * mo.dir, -34, 3, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  const oeil = (x, y, r, pupille = '#b91c1c') => {
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = pupille; ctx.beginPath(); ctx.arc(x + r * 0.35, y, r * 0.5, 0, Math.PI * 2); ctx.fill();
+  };
+  const dents = (x, y) => { ctx.fillStyle = '#111'; ctx.beginPath(); ctx.ellipse(x, y, 7, 3.5, 0, 0, Math.PI); ctx.fill(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(x - 5, y); ctx.lineTo(x - 3, y + 3.5); ctx.lineTo(x - 1, y); ctx.moveTo(x + 2, y); ctx.lineTo(x + 4, y + 3.5); ctx.lineTo(x + 6, y); ctx.fill(); };
+  const corps = (rx, ry, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.lineWidth = 2; ctx.stroke(); };
+  if (m === 1) { // GOBELIN : vert avec de grandes oreilles pointues
+    ctx.fillStyle = coul; ctx.fillRect(-10, 10, 6, 6); ctx.fillRect(4, 10, 6, 6);
+    ctx.beginPath(); ctx.moveTo(-14, -6); ctx.lineTo(-28, -14); ctx.lineTo(-12, -12); ctx.fill(); ctx.beginPath(); ctx.moveTo(14, -6); ctx.lineTo(28, -14); ctx.lineTo(12, -12); ctx.fill();
+    corps(17, 15, coul); oeil(5, -3, 6); dents(6, 7);
+  } else if (m === 2) { // SCORPION : avec une queue à dard
+    ctx.strokeStyle = coul; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(-14, 0); ctx.quadraticCurveTo(-30, -10, -18, -26); ctx.stroke();
+    ctx.fillStyle = '#7c2d12'; ctx.beginPath(); ctx.moveTo(-18, -26); ctx.lineTo(-10, -30); ctx.lineTo(-16, -20); ctx.fill();
+    ctx.strokeStyle = coul; ctx.lineWidth = 2; for (let i = -1; i <= 1; i++) { ctx.beginPath(); ctx.moveTo(i * 6, 8); ctx.lineTo(i * 8 - 4, 16); ctx.stroke(); }
+    ctx.fillStyle = coul; ctx.beginPath(); ctx.arc(20, 2, 6, 0, Math.PI * 2); ctx.fill();
+    corps(17, 11, coul); oeil(8, -3, 4, '#111');
+  } else if (m === 3) { // BOULE DE NEIGE méchante avec des pics de glace
+    ctx.fillStyle = '#bfe6ff'; ctx.beginPath(); ctx.moveTo(-8, -12); ctx.lineTo(-12, -24); ctx.lineTo(-3, -14); ctx.fill(); ctx.beginPath(); ctx.moveTo(8, -12); ctx.lineTo(12, -24); ctx.lineTo(3, -14); ctx.fill();
+    corps(17, 16, coul); oeil(5, -3, 5, '#1e3a8a'); dents(6, 7);
+  } else if (m === 4) { // BLOB DE LAVE qui coule et brille
+    ctx.fillStyle = 'rgba(255,140,40,.3)'; ctx.beginPath(); ctx.arc(0, 0, 24, 0, Math.PI * 2); ctx.fill();
+    corps(18, 14, coul); ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(-6, 4, 3, 0, Math.PI * 2); ctx.arc(-10, -4, 2, 0, Math.PI * 2); ctx.fill();
+    oeil(6, -3, 5, '#111'); dents(6, 7);
+  } else if (m === 5) { // ALIEN à trois yeux avec une antenne
+    ctx.strokeStyle = coul; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(0, -26); ctx.stroke(); ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(0, -27, 3.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = coul; ctx.fillRect(-10, 10, 5, 6); ctx.fillRect(5, 10, 5, 6);
+    corps(16, 15, coul); oeil(-5, -4, 4, '#111'); oeil(4, -6, 4, '#111'); oeil(10, 1, 3.5, '#111'); dents(3, 8);
+  } else if (m === 6) { // GRENOUILLE : grande bouche, gros yeux sur la tête
+    ctx.fillStyle = coul; ctx.beginPath(); ctx.ellipse(-12, 10, 9, 5, 0, 0, Math.PI * 2); ctx.ellipse(12, 10, 9, 5, 0, 0, Math.PI * 2); ctx.fill();
+    corps(18, 13, coul); oeil(-6, -13, 5, '#111'); oeil(8, -13, 5, '#111');
+    ctx.strokeStyle = '#14532d'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-10, 3); ctx.quadraticCurveTo(4, 9, 16, 1); ctx.stroke();
+  } else if (m === 7) { // NUAGE GRINCHEUX avec une petite étincelle
+    ctx.fillStyle = coul; for (const [x, y, r] of [[-9, 2, 10], [9, 2, 10], [0, -6, 12]]) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
+    ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.moveTo(-2, 10); ctx.lineTo(3, 16); ctx.lineTo(0, 16); ctx.lineTo(4, 23); ctx.lineTo(-4, 15); ctx.lineTo(-1, 15); ctx.fill();
+    oeil(-3, -3, 4, '#111'); oeil(7, -3, 4, '#111');
+    ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-7, -9); ctx.lineTo(0, -6); ctx.moveTo(11, -9); ctx.lineTo(4, -6); ctx.stroke();
+  } else if (m === 8) { // ARAIGNÉE : huit pattes et des yeux rouges
+    ctx.strokeStyle = coul; ctx.lineWidth = 2.5;
+    for (let i = 0; i < 4; i++) for (const c of [-1, 1]) { const a = 0.3 + i * 0.35 + Math.sin(temps * 14 + i) * 0.1; ctx.beginPath(); ctx.moveTo(0, 2); ctx.lineTo(c * Math.cos(a) * 18, -6 + i * 3); ctx.lineTo(c * Math.cos(a) * 26, 14); ctx.stroke(); }
+    corps(13, 11, coul);
+    ctx.fillStyle = '#ef4444'; for (const [x, y] of [[2, -4], [7, -4], [4, -8], [9, -8]]) { ctx.beginPath(); ctx.arc(x, y, 2, 0, Math.PI * 2); ctx.fill(); }
+  } else if (m === 9) { // MINI-ROBOT sur une roue
+    ctx.fillStyle = '#334155'; ctx.beginPath(); ctx.arc(0, 11, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = coul; ctx.beginPath(); ctx.roundRect(-14, -14, 28, 24, 5); ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#1e293b'; ctx.fillRect(-10, -8, 22, 9);
+    ctx.fillStyle = Math.floor(temps * 6) % 2 ? '#ef4444' : '#f87171'; ctx.beginPath(); ctx.arc(5, -4, 3.5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = coul; ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(0, -21); ctx.stroke();
+  } else { // DIABLOTIN : rouge avec des cornes et une queue pointue
+    ctx.strokeStyle = coul; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-14, 4); ctx.quadraticCurveTo(-28, 6, -26, -8); ctx.stroke();
+    ctx.fillStyle = coul; ctx.beginPath(); ctx.moveTo(-26, -8); ctx.lineTo(-31, -2); ctx.lineTo(-21, -4); ctx.fill();
+    ctx.fillRect(-10, 10, 6, 6); ctx.fillRect(4, 10, 6, 6);
+    ctx.fillStyle = '#1c0a0a'; ctx.beginPath(); ctx.moveTo(-9, -11); ctx.lineTo(-13, -24); ctx.lineTo(-3, -14); ctx.fill(); ctx.beginPath(); ctx.moveTo(9, -11); ctx.lineTo(13, -24); ctx.lineTo(3, -14); ctx.fill();
+    corps(16, 15, coul); oeil(5, -3, 5, '#facc15'); dents(6, 7);
+  }
+  ctx.restore();
+}
+
+function pointsDeVie(x, y, pv, pvMax) {
+  for (let i = 0; i < pvMax; i++) {
+    ctx.fillStyle = i < pv ? '#ef4444' : 'rgba(0,0,0,.4)';
+    ctx.beginPath(); ctx.arc(x + (i - (pvMax - 1) / 2) * 9, y, 3.5, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function dessinerDragonsEtOgres() {
+  // Ondes de choc
+  for (const o of ondes) {
+    ctx.fillStyle = 'rgba(255,255,255,.75)';
+    ctx.beginPath(); ctx.moveTo(o.x - 22, SOL); ctx.quadraticCurveTo(o.x, SOL - 60, o.x + 22, SOL); ctx.fill();
+  }
+  // Boules de feu
+  for (const f of feux) {
+    const g = ctx.createRadialGradient(f.x, f.y, 2, f.x, f.y, f.r * 1.8);
+    g.addColorStop(0, '#fff7c2'); g.addColorStop(0.4, '#ff9a1a'); g.addColorStop(1, 'rgba(255,60,0,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(f.x, f.y, f.r * 1.8, 0, Math.PI * 2); ctx.fill();
+  }
+  // Dragons
+  for (const dr of dragons) {
+    if (dr.pv <= 0 || dr.x < camX - 120 || dr.x > camX + W + 120) continue;
+    const y = yDepuisSol(dr.h), aile = Math.sin(temps * 9 + dr.phase) * 14;
+    ctx.save(); ctx.translate(dr.x, y); ctx.scale(dr.dir, 1);
+    if (dr.pause > 0 && Math.floor(temps * 20) % 2) ctx.globalAlpha = 0.5;
+    ctx.fillStyle = '#14532d';
+    ctx.beginPath(); ctx.moveTo(-6, -6); ctx.lineTo(-30, -34 + aile); ctx.lineTo(-10, -12 + aile / 2); ctx.lineTo(4, -8); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-26, 4); ctx.quadraticCurveTo(-48, 0, -50, -14); ctx.lineTo(-42, -4); ctx.fill(); // la queue
+    ctx.fillStyle = '#16a34a'; ctx.beginPath(); ctx.ellipse(-6, 2, 26, 13, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(22, -8, 13, 10, -0.3, 0, Math.PI * 2); ctx.fill(); // la tête
+    ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.moveTo(16, -16); ctx.lineTo(14, -26); ctx.lineTo(21, -17); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(25, -11, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#b91c1c'; ctx.beginPath(); ctx.arc(26.5, -11, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#86efac'; ctx.beginPath(); ctx.ellipse(-6, 7, 18, 5, 0, 0, Math.PI * 2); ctx.fill(); // le ventre
+    ctx.fillStyle = '#14532d';
+    ctx.beginPath(); ctx.moveTo(4, -6); ctx.lineTo(24, -40 - aile); ctx.lineTo(16, -10); ctx.fill();
+    ctx.restore();
+    pointsDeVie(dr.x, y - 34, dr.pv, dr.pvMax);
+  }
+  // Ogres
+  for (const og of ogres) {
+    if (og.pv <= 0 || og.x < camX - 120 || og.x > camX + W + 120) continue;
+    const y = SOL - 36 - og.h;
+    ctx.save(); ctx.translate(og.x, y); ctx.scale(og.dir, 1);
+    if (og.pause > 0 && Math.floor(temps * 20) % 2) ctx.globalAlpha = 0.5;
+    const pas = og.h > 0 ? 0 : Math.sin(temps * 6) * 4;
+    ctx.fillStyle = '#4d7c0f'; ctx.fillRect(-20, 26, 14, 12 + pas); ctx.fillRect(6, 26, 14, 12 - pas); // les jambes
+    ctx.fillStyle = '#65a30d'; ctx.beginPath(); ctx.ellipse(0, 0, 34, 36, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = '#a3e635'; ctx.beginPath(); ctx.ellipse(2, 12, 20, 18, 0, 0, Math.PI * 2); ctx.fill(); // le ventre
+    ctx.fillStyle = '#7c4a1e'; ctx.fillRect(-34, 8, 68, 8); // la ceinture
+    // Le gourdin
+    ctx.save(); ctx.translate(30, -4); ctx.rotate(-0.5 + (og.ecrase ? -0.8 : Math.sin(temps * 3) * 0.2));
+    ctx.fillStyle = '#78350f'; ctx.beginPath(); ctx.roundRect(-4, -40, 10, 44, 4); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(1, -44, 10, 13, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    // La tête
+    ctx.fillStyle = '#f5f5f4'; ctx.beginPath(); ctx.moveTo(-14, -30); ctx.lineTo(-20, -46); ctx.lineTo(-6, -33); ctx.fill(); ctx.beginPath(); ctx.moveTo(14, -30); ctx.lineTo(20, -46); ctx.lineTo(6, -33); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(-8, -16, 6, 0, Math.PI * 2); ctx.arc(10, -16, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#7f1d1d'; ctx.beginPath(); ctx.arc(-6, -16, 3, 0, Math.PI * 2); ctx.arc(12, -16, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#1a2e05'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-15, -26); ctx.lineTo(-2, -21); ctx.moveTo(17, -26); ctx.lineTo(4, -21); ctx.stroke();
+    ctx.fillStyle = '#1a2e05'; ctx.beginPath(); ctx.ellipse(2, -2, 12, 5, 0, 0, Math.PI); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(-7, -2); ctx.lineTo(-4, -10); ctx.lineTo(-1, -2); ctx.moveTo(5, -2); ctx.lineTo(8, -10); ctx.lineTo(11, -2); ctx.fill(); // les crocs
+    ctx.restore();
+    pointsDeVie(og.x, y - 58, og.pv, og.pvMax);
+  }
+}
+
+function dessinerMeteore(me) {
+  // Pas de cercle au sol : on ne sait pas où elle va tomber !
+  // La traînée de feu puis la roche
+  const ang = Math.atan2(me.vy, me.vx);
+  ctx.save(); ctx.translate(me.x, me.y); ctx.rotate(ang);
+  const g = ctx.createLinearGradient(-90, 0, 0, 0);
+  g.addColorStop(0, 'rgba(255,120,0,0)'); g.addColorStop(1, 'rgba(255,200,60,.9)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(-90, 0); ctx.lineTo(0, -14); ctx.lineTo(0, 14); ctx.closePath(); ctx.fill();
+  const k = me.r / 15; ctx.scale(k, k);
+  ctx.fillStyle = '#7c2d12'; ctx.beginPath(); ctx.arc(0, 0, 15, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#a3471a'; ctx.beginPath(); ctx.arc(-4, -4, 5, 0, Math.PI * 2); ctx.arc(5, 4, 3, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+function dessinerCoeurCache(x, y) {
+  ctx.save(); ctx.translate(x, y + Math.sin(temps * 2) * 3);
+  ctx.globalAlpha = 0.28 + 0.18 * Math.max(0, Math.sin(temps * 1.7));
+  const t = 9;
+  ctx.fillStyle = '#ff5a8a';
+  ctx.beginPath();
+  ctx.moveTo(0, t * 0.9);
+  ctx.bezierCurveTo(-t * 1.6, -t * 0.2, -t * 0.7, -t * 1.4, 0, -t * 0.5);
+  ctx.bezierCurveTo(t * 0.7, -t * 1.4, t * 1.6, -t * 0.2, 0, t * 0.9);
+  ctx.fill();
+  ctx.restore();
+}
+
+function dessinerCube(x, y) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(Math.sin(temps * 2) * 0.3);
+  const teinte = (temps * 120) % 360;
+  // Halo qui brille
+  const halo = ctx.createRadialGradient(0, 0, 5, 0, 0, 40);
+  halo.addColorStop(0, `hsla(${teinte},100%,70%,.7)`); halo.addColorStop(1, 'hsla(0,0%,100%,0)');
+  ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(0, 0, 40, 0, Math.PI * 2); ctx.fill();
+  // Le cube
+  ctx.fillStyle = `hsl(${teinte},90%,55%)`;
+  ctx.beginPath(); ctx.roundRect(-16, -16, 32, 32, 6); ctx.fill();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(-12, -12, 24, 8);
+  texte('?', 0, 9, 24, '#fff', 'center');
+  ctx.restore();
+}
+
+function dessinerLame(x, y, angle, taille = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(angle); ctx.scale(taille, taille);
+  // Traînée lumineuse
+  if (!lame.auSol) { ctx.strokeStyle = 'rgba(180,230,255,.35)'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(0, 0, 30, -1.2, 0.2); ctx.stroke(); }
+  // Manche
+  ctx.fillStyle = '#7a3e1d'; ctx.beginPath(); ctx.roundRect(MANCHE_DEBUT, -EPAISSEUR_MANCHE / 2, MANCHE_FIN - MANCHE_DEBUT - 3, EPAISSEUR_MANCHE, 6); ctx.fill();
+  ctx.strokeStyle = '#5a2c12'; ctx.lineWidth = 2; for (let x = MANCHE_DEBUT + 8; x < MANCHE_FIN - 6; x += 8) { ctx.beginPath(); ctx.moveTo(x, -EPAISSEUR_MANCHE / 2 + 2); ctx.lineTo(x, EPAISSEUR_MANCHE / 2 - 2); ctx.stroke(); }
+  ctx.fillStyle = '#c9a227'; ctx.fillRect(-12, -EPAISSEUR_MANCHE / 2 - 3, 5, EPAISSEUR_MANCHE + 6);
+  // Lame
+  const g = ctx.createLinearGradient(0, -8, 0, 8);
+  g.addColorStop(0, '#ffffff'); g.addColorStop(0.5, '#cfd8e3'); g.addColorStop(1, '#8a97a8');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.moveTo(-7, -7); ctx.lineTo(26, -5); ctx.lineTo(40, 0); ctx.lineTo(26, 7); ctx.lineTo(-7, 7); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#5b6575'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.restore();
+}
+
+function texte(txt, x, y, taille, couleur, align) {
+  ctx.font = `bold ${taille}px "Trebuchet MS", Arial, sans-serif`;
+  ctx.textAlign = align || 'left';
+  ctx.lineWidth = Math.max(3, taille / 6); ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineJoin = 'round';
+  ctx.strokeText(txt, x, y);
+  ctx.fillStyle = couleur; ctx.fillText(txt, x, y);
+}
+
+function panneau(yHaut, hauteur) {
+  const larg = Math.min(380, W - 30), x = (W - larg) / 2;
+  ctx.fillStyle = 'rgba(10,8,30,.85)';
+  ctx.beginPath(); ctx.roundRect(x, yHaut, larg, hauteur, 20); ctx.fill();
+  ctx.strokeStyle = '#ffd700'; ctx.lineWidth = 3; ctx.stroke();
+}
+
+// Un bouton cliquable dans les menus
+function bouton(x, y, w, h, txt, couleur, action, taille = 20, actif = true) {
+  ctx.fillStyle = actif ? couleur : 'rgba(80,80,100,.6)';
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, 14); ctx.fill();
+  ctx.strokeStyle = actif ? 'rgba(255,255,255,.7)' : 'rgba(255,255,255,.2)'; ctx.lineWidth = 2.5; ctx.stroke();
+  texte(txt, x + w / 2, y + h / 2 + taille * 0.36, taille, actif ? '#fff' : '#999', 'center');
+  if (actif && action) boutons.push({ x, y, w, h, action });
+}
+
+function dessinerInterface() {
+  const cx = W / 2;
+  boutons = [];
+
+  if (etat === 'accueil') {
+    const y = H * 0.18;
+    texte('COUPE-FRUITS', cx, y, 46, '#ffd700', 'center');
+    dessinerLame(cx, y + 60, Math.sin(temps * 3) * 0.4);
+    dessinerFruit(FRUITS[0], cx - 90, y + 60, temps, 0);
+    dessinerFruit(FRUITS[4], cx + 100, y + 60, -temps, 0);
+    texte('Coupe un max de fruits 🍉 et bats les ' + MONDES.length + ' boss 👑', cx, y + 128, 17, '#fff', 'center');
+    const n = debloque, m = Math.ceil(n / NIVEAUX_PAR_MONDE), k = (n - 1) % NIVEAUX_PAR_MONDE + 1;
+    const bw = Math.min(320, W - 40);
+    bouton(cx - bw / 2, y + 160, bw, 64, '▶ JOUER', '#16a34a', () => lancer(debloque), 28);
+    texte(MONDES[m - 1].emoji + ' ' + MONDES[m - 1].nom + ' · ' + (k === NIVEAUX_PAR_MONDE ? 'BOSS' : 'Niveau ' + k), cx, y + 246, 16, '#ddd', 'center');
+    bouton(cx - bw / 2, y + 265, bw, 54, '🗺️ CHOISIR UN MONDE', '#2563eb', () => { etat = 'mondes'; }, 21);
+    texte('ESPACE ou touche l\'écran pour sauter', cx, y + 352, 16, '#7cf', 'center');
+    texte('Record : ' + record, cx, y + 384, 22, '#ffd700', 'center');
+    return;
+  }
+
+  if (etat === 'mondes') {
+    texte('CHOISIS TON MONDE', cx, 56, 30, '#ffd700', 'center');
+    bouton(12, 12, 48, 40, '←', '#475569', () => { etat = 'accueil'; }, 22);
+    // Deux colonnes de 5 mondes
+    const bw = Math.min(250, (W - 36) / 2), bh = Math.min(96, (H - 110) / 5 - 10);
+    for (let i = 0; i < MONDES.length; i++) {
+      const th = MONDES[i], premier = i * NIVEAUX_PAR_MONDE + 1;
+      const ouvert = premier <= debloque;
+      const faits = Math.max(0, Math.min(NIVEAUX_PAR_MONDE, debloque - premier));
+      const col = Math.floor(i / 5), lig = i % 5;
+      const y = 80 + lig * (bh + 10), x = cx - bw - 6 + col * (bw + 12);
+      const g = ctx.createLinearGradient(x, y, x + bw, y + bh);
+      g.addColorStop(0, th.ciel[1]); g.addColorStop(1, th.ciel[2]);
+      ctx.fillStyle = ouvert ? g : 'rgba(60,60,80,.7)';
+      ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 16); ctx.fill();
+      ctx.strokeStyle = ouvert ? '#fff' : 'rgba(255,255,255,.2)'; ctx.lineWidth = 2.5; ctx.stroke();
+      texte(ouvert ? th.emoji : '🔒', x + 24, y + bh / 2 + 9, 24, '#fff', 'center');
+      texte('Monde ' + (i + 1), x + 46, y + bh / 2 - 12, 15, ouvert ? '#fff' : '#999', 'left');
+      texte(th.nom, x + 46, y + bh / 2 + 7, 15, ouvert ? '#fff' : '#999', 'left');
+      texte(ouvert ? (faits === NIVEAUX_PAR_MONDE ? '👑 Boss vaincu' : faits + ' / 20') : 'Fermé', x + 46, y + bh / 2 + 25, 12, ouvert ? '#ffe' : '#888', 'left');
+      if (ouvert) boutons.push({ x, y, w: bw, h: bh, action: () => { mondeChoisi = i + 1; etat = 'niveaux'; } });
+    }
+    return;
+  }
+
+  if (etat === 'niveaux') {
+    const th = MONDES[mondeChoisi - 1];
+    texte(th.emoji + ' ' + th.nom.toUpperCase(), cx, 56, 28, '#ffd700', 'center');
+    bouton(12, 12, 48, 40, '←', '#475569', () => { etat = 'mondes'; }, 22);
+    const cols = 5, taille = Math.min(70, (W - 40) / cols - 10), x0 = cx - (cols * (taille + 10) - 10) / 2;
+    for (let n = 1; n <= NIVEAUX_PAR_MONDE; n++) {
+      const g = (mondeChoisi - 1) * NIVEAUX_PAR_MONDE + n;
+      const ouvert = g <= debloque, fait = g < debloque, estLeBoss = n === NIVEAUX_PAR_MONDE;
+      const x = x0 + ((n - 1) % cols) * (taille + 10), y = 90 + Math.floor((n - 1) / cols) * (taille + 10);
+      const couleur = estLeBoss ? '#b91c1c' : fait ? '#16a34a' : '#2563eb';
+      bouton(x, y, taille, taille, ouvert ? (estLeBoss ? '👑' : String(n)) : '🔒', couleur, () => lancer(g), estLeBoss ? 28 : 24, ouvert);
+    }
+    texte('Le niveau 20 est le BOSS du monde !', cx, 90 + 4 * (taille + 10) + 24, 16, '#ddd', 'center');
+    return;
+  }
+
+  // Score en haut
+  texte('Monde ' + monde() + ' · ' + (estBoss() ? 'BOSS' : 'Niv. ' + niveauDansMonde()), 16, 34, 20, '#fff', 'left');
+  texte('🍎 ' + scoreNiveau, 16, 62, 22, '#ffd700', 'left');
+  texte('Total : ' + scoreTotal, W - 16, 34, 20, '#fff', 'right');
+  texte('Record : ' + record, W - 16, 60, 16, '#ccc', 'right');
+  if (pouvoir && enJeu()) {
+    const larg = 190, x = cx - larg / 2, y = 44;
+    ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.beginPath(); ctx.roundRect(x, y, larg, 30, 10); ctx.fill();
+    ctx.fillStyle = pouvoir.type.couleur; ctx.beginPath(); ctx.roundRect(x, y, larg * (pouvoir.reste / pouvoir.type.duree), 30, 10); ctx.fill();
+    texte(pouvoir.type.emoji + ' ' + pouvoir.type.nom, cx, y + 22, 17, '#fff', 'center');
+  }
+  if (annonce) {
+    const a = Math.min(1, annonce.vie * 2), zoom = 1 + Math.max(0, annonce.vie - 1.5) * 2;
+    ctx.globalAlpha = a;
+    texte(annonce.type.emoji + ' ' + annonce.type.nom + ' !', cx, H * 0.38, Math.round(Math.min(38, W / 12) * zoom), annonce.type.couleur, 'center');
+    texte(annonce.type.aide, cx, H * 0.38 + 34, 17, '#fff', 'center');
+    ctx.globalAlpha = 1;
+  }
+  if (viesBonus > 0 && enJeu()) texte('❤️ +' + viesBonus + (viesBonus > 1 ? ' vies' : ' vie'), 16, estBoss() ? 118 : 92, 18, '#ff8ab0', 'left');
+  if (combo >= 3 && enJeu()) texte('COMBO x' + combo + ' !', cx, 112, 28, '#ff7ae0', 'center');
+
+  // Barre de progression du niveau, ou barre de vie du boss
+  if (etat === 'jeu' || etat === 'bonus') {
+    const larg = Math.min(260, W - 200), x = cx - larg / 2, prog = Math.min(1, lame.x / finNiveau);
+    ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(x, 22, larg, 10);
+    ctx.fillStyle = '#ffd700'; ctx.fillRect(x, 22, larg * prog, 10);
+  }
+  if (boss && etat === 'boss') {
+    const larg = Math.min(300, W - 40), x = cx - larg / 2, y = 84;
+    texte('👑 ' + boss.nom, cx, y - 6, 18, '#ff8a8a', 'center');
+    ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.beginPath(); ctx.roundRect(x, y, larg, 16, 8); ctx.fill();
+    ctx.fillStyle = boss.bouclierActif ? '#93c5fd' : '#ef4444';
+    ctx.beginPath(); ctx.roundRect(x, y, Math.max(0, larg * boss.pv / boss.pvMax), 16, 8); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(x, y, larg, 16, 8); ctx.stroke();
+    // Les cœurs du joueur
+    let coeursTxt = '';
+    for (let i = 0; i < boss.coeurs; i++) coeursTxt += i < coeurs ? '❤️' : '🖤';
+    texte(coeursTxt, 16, 92, 20, '#fff', 'left');
+  }
+
+  // Bouton pour revenir au menu, en bas à gauche
+  if (enJeu()) bouton(10, SOL + 10, 54, 36, '☰', 'rgba(0,0,0,.45)', () => { mondeChoisi = monde(); etat = 'niveaux'; }, 20);
+
+  if (etat === 'resultat') {
+    const y = H * 0.22;
+    panneau(y, 280);
+    texte('NIVEAU ' + niveauDansMonde() + ' RÉUSSI !', cx, y + 45, 28, '#7cff8a', 'center');
+    texte('Fruits : ' + scoreNiveau, cx, y + 90, 22, '#fff', 'center');
+    const zoom = 1 + Math.max(0, 0.6 - timerEtat) * 2;
+    texte('x' + multiObtenu, cx, y + 145, Math.round(48 * zoom), MULTI_COULEURS[MULTIS.indexOf(multiObtenu)], 'center');
+    texte('= ' + scoreNiveau * multiObtenu + ' points', cx, y + 190, 24, '#ffd700', 'center');
+    if (nouveauRecord) texte('🏆 NOUVEAU RECORD !', cx, y + 225, 20, '#ff7ae0', 'center');
+    if (timerEtat > 1.2) texte(niveauDansMonde() === NIVEAUX_PAR_MONDE - 1 ? '👑 Touche pour affronter le BOSS !' : 'Touche pour continuer', cx, y + 260, 16, '#7cf', 'center');
+  }
+
+  if (etat === 'perdu') {
+    const y = H * 0.22;
+    panneau(y, 290);
+    texte('AÏE ! PERDU', cx, y + 50, 34, '#ff5a6a', 'center');
+    // Le commentaire qui énerve, qui grossit un peu au début
+    const zoom = 1 + Math.max(0, 0.4 - timerEtat) * 1.5;
+    texte(commentaireMort, cx, y + 92, Math.round(Math.min(22, (W - 50) / Math.max(10, commentaireMort.length) * 1.9) * zoom), '#fde047', 'center');
+    texte(estBoss() ? 'Le boss t\'a eu !' : 'Monde ' + monde() + ' · Niveau ' + niveauDansMonde(), cx, y + 132, 18, '#fff', 'center');
+    texte('Score : ' + scoreTotal, cx, y + 176, 28, '#ffd700', 'center');
+    texte(nouveauRecord ? '🏆 NOUVEAU RECORD !' : 'Record : ' + record, cx, y + 214, 20, nouveauRecord ? '#ff7ae0' : '#ccc', 'center');
+    if (timerEtat > 1.2) texte('Touche pour recommencer au Monde 1 !', cx, y + 262, 18, '#7cf', 'center');
+    bouton(10, SOL + 10, 54, 36, '☰', 'rgba(0,0,0,.45)', () => { mondeChoisi = monde(); etat = 'niveaux'; }, 20);
+  }
+
+  if (etat === 'victoireBoss') {
+    const y = H * 0.2;
+    panneau(y, 290);
+    texte('👑 BOSS VAINCU !', cx, y + 50, 32, '#ffd700', 'center');
+    texte(boss.nom + ' est battu !', cx, y + 92, 20, '#fff', 'center');
+    texte('+' + scoreNiveau + ' points', cx, y + 136, 28, '#7cff8a', 'center');
+    texte('Monde ' + (monde() + 1) + ' débloqué : ' + MONDES[monde()].emoji + ' ' + MONDES[monde()].nom, cx, y + 180, 18, '#fff', 'center');
+    if (nouveauRecord) texte('🏆 NOUVEAU RECORD !', cx, y + 215, 20, '#ff7ae0', 'center');
+    if (timerEtat > 2) texte('Touche pour continuer', cx, y + 260, 18, '#7cf', 'center');
+  }
+
+  if (etat === 'fin') {
+    const y = H * 0.16;
+    panneau(y, 330);
+    texte('🏆 BRAVO ! 🏆', cx, y + 55, 38, '#ffd700', 'center');
+    texte('Tu as battu ' + boss.nom + ' !', cx, y + 100, 22, '#fff', 'center');
+    texte('Tu as fini Coupe-Fruits !', cx, y + 135, 22, '#7cff8a', 'center');
+    texte('Score : ' + scoreTotal, cx, y + 190, 30, '#ffd700', 'center');
+    texte(nouveauRecord ? '🏆 NOUVEAU RECORD !' : 'Record : ' + record, cx, y + 230, 20, nouveauRecord ? '#ff7ae0' : '#ccc', 'center');
+    if (timerEtat > 3) texte('Touche pour revenir à l\'accueil', cx, y + 290, 18, '#7cf', 'center');
+  }
+}
+
+// ---------- BOUCLE PRINCIPALE ----------
+let dernier = performance.now();
+function boucle(maintenant) {
+  const dt = Math.min(0.033, (maintenant - dernier) / 1000);
+  dernier = maintenant;
+  mettreAJour(dt);
+  dessiner();
+  requestAnimationFrame(boucle);
+}
+requestAnimationFrame(boucle);
+
+// ---------- MISE À JOUR AUTOMATIQUE (seulement sur l'ordinateur, pendant qu'on fabrique le jeu) ----------
+// Si le fichier du jeu change, on recharge... mais jamais en pleine partie !
+if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+  let versionFichier = null;
+  setInterval(async () => {
+    try {
+      const rep = await fetch(location.pathname, { method: 'HEAD', cache: 'no-store' });
+      const v = rep.headers.get('Last-Modified');
+      if (versionFichier === null) versionFichier = v;
+      else if (v && v !== versionFichier && ['accueil', 'mondes', 'niveaux', 'perdu'].includes(etat)) location.reload();
+    } catch (e) {}
+  }, 3000);
+}
+</script>
+</body>
+</html>

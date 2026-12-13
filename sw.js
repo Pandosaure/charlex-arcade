@@ -1,7 +1,8 @@
-const CACHE_NAME = 'charlex-arcade-v19';
+const CACHE_NAME = 'charlex-arcade-v20';
 const urlsToCache = [
   './',
   './index.html',
+  './games/coupe-fruits/',
   './games/brothers-defense.html',
   './games/archer-arena.html',
   './games/bd2/',
