@@ -85,7 +85,7 @@ const FRUITS = [
 // Le fruit empoisonné : un fruit MOISI, couvert de taches de moisissure. Ne le coupe pas !
 const POISON = { nom: 'moisi', points: 0, r: 22, peau: '#7a7a3a', chair: '#9aa36b', jus: '#b5c48a', poison: true };
 // Chaque fruit a une chance d'être empoisonné : beaucoup, et encore plus dans les mondes durs
-const chancePoison = () => Math.min(0.32, 0.14 + (monde() - 1) * 0.02);
+const chancePoison = () => monde() === 1 ? 0.04 + niveauDansMonde() * 0.005 : Math.min(0.32, 0.14 + (monde() - 1) * 0.02); // peu de moisis au Monde 1
 
 // Le mur des multiplicateurs : il ne bouge pas, mais les cases sont
 // mélangées dans un ordre différent à chaque niveau. La case x10 est la plus petite !
@@ -402,7 +402,8 @@ function placerCoeurCache() {
 // Des petits monstres dans CHAQUE niveau : de plus en plus nombreux, rapides et sauteurs
 function placerMonstres() {
   const d = difficulte();
-  const combien = 4 + Math.floor(d * 4) + (Math.random() < 0.5 ? 1 : 0); // plein de monstres : de 4-5 au Monde 1 jusqu'à 10-11 au Monde 10
+  // Au Monde 1 on commence doucement (2 monstres au début), ensuite il y en a plein
+  const combien = monde() === 1 ? 2 + Math.floor(niveauDansMonde() / 6) : 4 + Math.floor(d * 4) + (Math.random() < 0.5 ? 1 : 0);
   for (let n = 0; n < combien; n++) {
     for (let essai = 0; essai < 60; essai++) {
       const x = hasard(800, finNiveau - 650);
@@ -1099,6 +1100,7 @@ function majDragonsEtOgres(dt) {
 const PLUIE_METEORES = 3; // un peu moins qu'avant : c'était trop dur
 function majMeteores(dt) {
   prochainMeteore -= dt;
+  if (monde() === 1 && niveauDansMonde() <= 5) return; // pas de météorites au tout début du jeu
   if (prochainMeteore <= 0 && lame.x > 500 && lame.x < finNiveau - 900) {
     const m = monde();
     prochainMeteore = Math.max(1.2, (9 - m * 0.7) / PLUIE_METEORES) * hasard(0.8, 1.3);
@@ -1511,41 +1513,116 @@ function dessiner() {
   dessinerInterface();
 }
 
+// Chaque niveau a son propre paysage : moment de la journée, forme des collines, soleil, décors...
+// (le thème du monde, lui, ne change pas : le Verger reste le Verger !)
+function alea(n) { const x = Math.sin(n * 127.1 + niveau * 311.7) * 43758.5453; return x - Math.floor(x); }
+function variante() {
+  if (!(enJeu() || ['resultat', 'perdu', 'victoireBoss', 'fin'].includes(etat))) return { moment: 0, amp: 1, freq: 1, decal: 0, soleilX: 0.75, soleilY: 180, soleilR: 60, deco: 1 };
+  const n = niveau;
+  return {
+    moment: (niveauDansMonde() - 1) % 4,            // 0 = jour, 1 = matin, 2 = coucher de soleil, 3 = nuit
+    amp: 0.6 + alea(1) * 0.9,                       // collines plates ou très bosselées
+    freq: 0.7 + alea(2) * 0.8,
+    decal: alea(3) * 1000,
+    soleilX: 0.2 + alea(4) * 0.65, soleilY: 140 + alea(5) * 140, soleilR: 40 + alea(6) * 40,
+    deco: 0.5 + alea(7) * 1.2,                      // plus ou moins de décors
+  };
+}
+
 function dessinerCiel() {
-  const th = theme();
+  const th = theme(), va = variante();
   const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, th.ciel[0]); g.addColorStop(0.55, th.ciel[1]); g.addColorStop(1, th.ciel[2]);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   // Étoiles
   ctx.fillStyle = 'rgba(255,255,255,.7)';
-  for (let i = 0; i < (th.etoiles ? 40 : 0); i++) {
+  // Le moment de la journée change la couleur du ciel
+  const teintes = [null, ['rgba(255,190,140,.28)', 'rgba(255,190,140,0)'], ['rgba(255,80,40,.32)', 'rgba(255,150,60,.1)'], ['rgba(5,5,30,.55)', 'rgba(5,5,30,.25)']];
+  if (teintes[va.moment]) {
+    const t2 = ctx.createLinearGradient(0, 0, 0, H);
+    t2.addColorStop(0, teintes[va.moment][0]); t2.addColorStop(1, teintes[va.moment][1]);
+    ctx.fillStyle = t2; ctx.fillRect(0, 0, W, H);
+  }
+  for (let i = 0; i < (th.etoiles || va.moment === 3 ? 40 : 0); i++) {
     const sx = ((i * 137.5 - camX * 0.05) % W + W) % W, sy = (i * 71.3) % (H * 0.5);
     ctx.globalAlpha = 0.3 + 0.5 * Math.abs(Math.sin(temps + i));
     ctx.fillRect(sx, sy, 2, 2);
   }
   ctx.globalAlpha = 1;
   // Soleil
-  ctx.fillStyle = th.soleil;
-  ctx.beginPath(); ctx.arc(W * 0.75, SOL - 180, 60, 0, Math.PI * 2); ctx.fill();
+  // Le soleil (ou la lune la nuit) change de place et de taille
+  const sx = W * va.soleilX, sy = SOL - va.soleilY;
+  ctx.fillStyle = va.moment === 3 ? 'rgba(230,235,255,.85)' : th.soleil;
+  ctx.beginPath(); ctx.arc(sx, sy, va.soleilR, 0, Math.PI * 2); ctx.fill();
+  if (va.moment === 3) { ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.arc(sx - va.soleilR * 0.3, sy - va.soleilR * 0.2, va.soleilR * 0.2, 0, Math.PI * 2); ctx.arc(sx + va.soleilR * 0.25, sy + va.soleilR * 0.3, va.soleilR * 0.14, 0, Math.PI * 2); ctx.fill(); }
   if (th === MONDES[4]) { // un anneau de planète dans l'espace
     ctx.strokeStyle = 'rgba(240,200,255,.6)'; ctx.lineWidth = 6;
-    ctx.beginPath(); ctx.ellipse(W * 0.75, SOL - 180, 100, 22, -0.3, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(sx, sy, va.soleilR * 1.7, va.soleilR * 0.37, -0.3, 0, Math.PI * 2); ctx.stroke();
   }
 }
 
 function dessinerCollines() {
-  const th = theme();
+  const th = theme(), va = variante();
   const couches = [{ v: 0.15, c: th.collines[0], h: 160 }, { v: 0.35, c: th.collines[1], h: 100 }];
-  for (const k of couches) {
+  couches.forEach((k, ic) => {
     ctx.fillStyle = k.c;
     ctx.beginPath(); ctx.moveTo(0, H);
     for (let x = 0; x <= W + 20; x += 20) {
-      const wx = x + camX * k.v;
-      ctx.lineTo(x, SOL - k.h + Math.sin(wx * 0.006) * 30 + Math.sin(wx * 0.017) * 15);
+      const wx = x + camX * k.v + va.decal;
+      ctx.lineTo(x, SOL - k.h + (Math.sin(wx * 0.006 * va.freq) * 30 + Math.sin(wx * 0.017 * va.freq) * 15) * va.amp);
     }
     ctx.lineTo(W, H); ctx.fill();
+    if (ic === 0) dessinerDecors(th, va); // les décors du monde, entre les deux rangées de collines
+  });
+}
+
+// Les décors en arrière-plan : différents dans chaque monde, et placés différemment à chaque niveau
+function dessinerDecors(th, va) {
+  const m = MONDES.indexOf(th) + 1, ecart = 150 / va.deco, v = 0.25;
+  const premier = Math.floor((camX * v - 100) / ecart), dernier = Math.ceil((camX * v + W + 100) / ecart);
+  const fonce = th.collines[1];
+  for (let i = premier; i <= dernier; i++) {
+    if (alea(i * 3.1) < 0.35) continue; // des trous entre les décors
+    const x = i * ecart - camX * v + alea(i * 7.7) * ecart * 0.6, t = 0.7 + alea(i * 5.3) * 0.7, base = SOL - 95;
+    ctx.save(); ctx.translate(x, base); ctx.scale(t, t);
+    if (m === 1) { // Verger : arbres fruitiers
+      ctx.fillStyle = '#4a2f18'; ctx.fillRect(-4, -30, 8, 32);
+      ctx.fillStyle = '#2f7a3a'; ctx.beginPath(); ctx.arc(0, -42, 22, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = alea(i) < 0.5 ? '#e8283a' : '#ff9a1a'; for (const [a, b] of [[-10, -46], [8, -38], [2, -54]]) { ctx.beginPath(); ctx.arc(a, b, 3.5, 0, Math.PI * 2); ctx.fill(); }
+    } else if (m === 2) { // Désert : cactus et pyramides
+      if (alea(i * 2) < 0.3) { ctx.fillStyle = '#d4a259'; ctx.beginPath(); ctx.moveTo(-40, 0); ctx.lineTo(0, -50); ctx.lineTo(40, 0); ctx.fill(); }
+      else { ctx.fillStyle = '#5e8c3a'; ctx.beginPath(); ctx.roundRect(-6, -48, 12, 50, 6); ctx.roundRect(-18, -34, 8, 18, 4); ctx.roundRect(10, -40, 8, 20, 4); ctx.fill(); }
+    } else if (m === 3) { // Banquise : sapins enneigés
+      ctx.fillStyle = '#2f5d50'; ctx.beginPath(); ctx.moveTo(-20, 0); ctx.lineTo(0, -60); ctx.lineTo(20, 0); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(-9, -32); ctx.lineTo(0, -60); ctx.lineTo(9, -32); ctx.fill();
+    } else if (m === 4) { // Volcan : petits volcans qui fument
+      ctx.fillStyle = fonce; ctx.beginPath(); ctx.moveTo(-45, 0); ctx.lineTo(-10, -50); ctx.lineTo(10, -50); ctx.lineTo(45, 0); ctx.fill();
+      ctx.fillStyle = 'rgba(255,120,40,.8)'; ctx.fillRect(-10, -52, 20, 5);
+      ctx.fillStyle = 'rgba(120,120,120,.4)'; ctx.beginPath(); ctx.arc(0, -66 - Math.sin(temps + i) * 4, 9, 0, Math.PI * 2); ctx.arc(6, -80, 7, 0, Math.PI * 2); ctx.fill();
+    } else if (m === 5) { // Espace : rochers et petites planètes
+      ctx.fillStyle = fonce; ctx.beginPath(); ctx.ellipse(0, -8, 26, 14, 0, Math.PI, 0); ctx.fill();
+      if (alea(i * 4) < 0.4) { ctx.fillStyle = choisirSeed(i, ['#f472b6', '#60a5fa', '#facc15']); ctx.beginPath(); ctx.arc(10, -150 - alea(i) * 80, 8, 0, Math.PI * 2); ctx.fill(); }
+    } else if (m === 6) { // Jungle : palmiers
+      ctx.strokeStyle = '#5b3a1e'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(6, -30, 0, -60); ctx.stroke();
+      ctx.fillStyle = '#1f7a3a'; for (let f = 0; f < 5; f++) { ctx.save(); ctx.translate(0, -60); ctx.rotate(-2.4 + f * 0.6); ctx.beginPath(); ctx.ellipse(18, 0, 20, 5, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
+    } else if (m === 7) { // Nuages : gros nuages qui flottent
+      ctx.fillStyle = 'rgba(255,255,255,.85)'; const y0 = -60 - alea(i) * 60;
+      for (const [a, b, r] of [[-18, 0, 14], [0, -8, 18], [18, 0, 14]]) { ctx.beginPath(); ctx.arc(a, y0 + b, r, 0, Math.PI * 2); ctx.fill(); }
+    } else if (m === 8) { // Grotte : stalagmites et cristaux
+      ctx.fillStyle = fonce; ctx.beginPath(); ctx.moveTo(-14, 0); ctx.lineTo(0, -55); ctx.lineTo(14, 0); ctx.fill();
+      if (alea(i * 6) < 0.4) { ctx.fillStyle = 'rgba(167,139,250,.8)'; ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(20, -22); ctx.lineTo(26, 0); ctx.fill(); }
+    } else if (m === 9) { // Usine : cheminées qui fument
+      ctx.fillStyle = fonce; ctx.fillRect(-12, -70, 24, 72);
+      ctx.fillStyle = '#b91c1c'; ctx.fillRect(-12, -62, 24, 5);
+      ctx.fillStyle = 'rgba(160,160,160,.45)'; ctx.beginPath(); ctx.arc(4, -84 - (temps * 10 + i * 7) % 20, 10, 0, Math.PI * 2); ctx.fill();
+    } else { // Chaos : tours pointues et flammes
+      ctx.fillStyle = '#1c0a0a'; ctx.beginPath(); ctx.moveTo(-14, 0); ctx.lineTo(-14, -60); ctx.lineTo(0, -85); ctx.lineTo(14, -60); ctx.lineTo(14, 0); ctx.fill();
+      ctx.fillStyle = 'rgba(255,90,40,.8)'; ctx.beginPath(); ctx.ellipse(0, -48, 4, 7 + Math.sin(temps * 8 + i) * 2, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
   }
 }
+function choisirSeed(i, liste) { return liste[Math.floor(alea(i * 9.9) * liste.length)]; }
 
 function dessinerSol() {
   const th = theme();
