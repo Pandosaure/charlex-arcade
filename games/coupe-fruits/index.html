@@ -238,6 +238,17 @@ function creerProfil(nom, avatar) {
   if (profils.length === 0 && ancien > 0) { p.record = ancien; localStorage.removeItem('coupeFruits.record'); }
   profils.push(p); sauverProfils(); choisirProfil(p);
 }
+// ---------- LE CLASSEMENT : pour se défier entre joueurs ! ----------
+const MEDAILLES = ['🥇', '🥈', '🥉'];
+const classement = () => [...profils].sort((a, b) => (b.record || 0) - (a.record || 0));
+const rangDe = (p) => classement().indexOf(p) + 1;
+let depassesCettePartie = new Set(); // les joueurs déjà dépassés pendant la partie en cours
+// Le prochain joueur à battre (celui juste au-dessus du score donné)
+function prochainABattre(score) {
+  const au_dessus = profils.filter(p => p !== profil && (p.record || 0) > score);
+  au_dessus.sort((a, b) => (a.record || 0) - (b.record || 0));
+  return au_dessus[0] || null;
+}
 function stat(nom, combien = 1) { if (profil) profil[nom] = (profil[nom] || 0) + combien; }
 
 // Le formulaire pour créer un joueur (un vrai champ de texte par-dessus le jeu)
@@ -551,6 +562,7 @@ function creerNiveau() {
 // Lance un niveau (de 1 à 100)
 function lancer(n) {
   niveau = n; scoreTotal = 0; nouveauRecord = false;
+  depassesCettePartie = new Set();
   stat('parties'); if (profil) sauverProfils();
   tirerCoeursCaches();
   demarrerNiveau();
@@ -2123,12 +2135,12 @@ function dessinerInterface() {
     texte('COUPE-FRUITS', cx, 60, 42, '#ffd700', 'center');
     texte('Qui joue ?', cx, 98, 22, '#fff', 'center');
     const bw = Math.min(360, W - 30), bh = 66;
-    profils.forEach((p, i) => {
+    classement().forEach((p, i) => {
       const x = cx - bw / 2, y = 120 + i * (bh + 10);
       ctx.fillStyle = 'rgba(20,17,46,.9)'; ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 16); ctx.fill();
       ctx.strokeStyle = '#7c6cff'; ctx.lineWidth = 2.5; ctx.stroke();
       texte(p.avatar, x + 34, y + 44, 34, '#fff', 'center');
-      texte(p.nom, x + 66, y + 30, 22, '#fff', 'left');
+      texte((profils.length > 1 && i < 3 ? MEDAILLES[i] + ' ' : '') + p.nom, x + 66, y + 30, 22, '#fff', 'left');
       const mm = Math.ceil((p.meilleurNiveau || 1) / NIVEAUX_PAR_MONDE), kk = ((p.meilleurNiveau || 1) - 1) % NIVEAUX_PAR_MONDE + 1;
       texte('🏆 ' + (p.record || 0) + '   ·   le plus loin : M' + mm + '-' + kk, x + 66, y + 52, 14, '#ffd700', 'left');
       if (etat === 'profils') {
@@ -2175,8 +2187,15 @@ function dessinerInterface() {
       ['👾 Monstres battus', profil.monstresBattus || 0], ['🍉 Fruits coupés', profil.fruitsCoupes || 0],
     ];
     lignes.forEach(([a, b], i) => { texte(a, cx - sw / 2 + 18, sy + 60 + i * 22, 15, '#ddd', 'left'); texte(String(b), cx + sw / 2 - 18, sy + 60 + i * 22, 15, '#fff', 'right'); });
-    bouton(cx - bw / 2, sy + 184, bw, 44, '👥 Changer de joueur', '#7c3aed', () => { etat = 'profils'; profil = null; }, 18);
-    texte('ESPACE ou touche l\'écran pour sauter', cx, sy + 254, 15, '#7cf', 'center');
+    // La place dans le classement et le prochain joueur à battre
+    if (profils.length > 1) {
+      const rang = rangDe(profil), cible = prochainABattre(profil.record || 0);
+      texte((MEDAILLES[rang - 1] || '#' + rang) + ' ' + rang + (rang === 1 ? 'er' : 'e') + ' sur ' + profils.length + ' joueurs', cx, sy + 196, 18, '#fde047', 'center');
+      texte(cible ? '🎯 À battre : ' + cible.avatar + ' ' + cible.nom + ' (' + cible.record + ')' : '👑 Tu as le meilleur record !', cx, sy + 218, 15, '#fff', 'center');
+    }
+    const by = sy + (profils.length > 1 ? 232 : 184);
+    bouton(cx - bw / 2, by, bw, 44, '👥 Changer de joueur', '#7c3aed', () => { etat = 'profils'; profil = null; }, 18);
+    texte('ESPACE ou touche l\'écran pour sauter', cx, by + 70, 15, '#7cf', 'center');
     return;
   }
 
@@ -2226,6 +2245,19 @@ function dessinerInterface() {
   texte('🍎 ' + scoreNiveau, 16, 62, 22, '#ffd700', 'left');
   texte('Total : ' + scoreTotal, W - 16, 34, 20, '#fff', 'right');
   texte('Record : ' + record, W - 16, 60, 16, '#ccc', 'right');
+  if (profil && profils.length > 1 && enJeu()) {
+    const scoreActuel = scoreTotal + scoreNiveau;
+    // Dès qu'on dépasse le record d'un autre joueur : grosse annonce !
+    for (const p of profils) {
+      if (p !== profil && (p.record || 0) > 0 && scoreActuel > p.record && !depassesCettePartie.has(p.id)) {
+        depassesCettePartie.add(p.id);
+        annonce = { type: { emoji: '🔥', nom: 'TU AS DÉPASSÉ ' + p.nom.toUpperCase(), couleur: '#fde047', aide: 'Son record : ' + p.record }, vie: 2.2 };
+        son('multi');
+      }
+    }
+    const cible = prochainABattre(scoreActuel);
+    texte(cible ? '🎯 ' + cible.nom + ' : ' + cible.record : '👑 Tu es 1er !', W - 16, 82, 15, cible ? '#fde047' : '#7cff8a', 'right');
+  }
   if (pouvoir && enJeu()) {
     const larg = 190, x = cx - larg / 2, y = 44;
     ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.beginPath(); ctx.roundRect(x, y, larg, 30, 10); ctx.fill();
@@ -2304,6 +2336,10 @@ function dessinerInterface() {
     texte('AÏE ! PERDU', cx, y + 42, 30, '#ff5a6a', 'center');
     texte(estBoss() ? 'Le boss t\'a eu !' : 'Monde ' + monde() + ' · Niveau ' + niveauDansMonde(), cx, y + 75, 17, '#fff', 'center');
     texte('Score : ' + scoreTotal + '   ·   ' + (nouveauRecord ? '🏆 RECORD !' : 'Record : ' + record), cx, y + 112, 18, '#ffd700', 'center');
+    if (profil && profils.length > 1) {
+      const cible = prochainABattre(Math.max(scoreTotal, profil.record || 0));
+      texte(cible ? 'Il te manque ' + (cible.record - Math.max(scoreTotal, profil.record || 0) + 1) + ' pour battre ' + cible.nom + ' 😤' : '👑 Personne ne te bat... pour l\'instant', cx, y + 136, 15, '#fff', 'center');
+    }
     if (timerEtat > 1.2) texte('Touche pour recommencer au Monde 1 !', cx, y + 160, 18, '#7cf', 'center');
     bouton(10, SOL + 10, 54, 36, '☰', 'rgba(0,0,0,.45)', () => { mondeChoisi = monde(); etat = 'niveaux'; }, 20);
   }
