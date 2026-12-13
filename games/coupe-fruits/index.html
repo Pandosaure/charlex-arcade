@@ -402,7 +402,7 @@ function placerCoeurCache() {
 // Des petits monstres dans CHAQUE niveau : de plus en plus nombreux, rapides et sauteurs
 function placerMonstres() {
   const d = difficulte();
-  const combien = 6 + Math.floor(d * 5) + (Math.random() < 0.5 ? 1 : 0); // BEAUCOUP de monstres : de 6 au Monde 1 jusqu'à 14 au Monde 10
+  const combien = 4 + Math.floor(d * 4) + (Math.random() < 0.5 ? 1 : 0); // plein de monstres : de 4-5 au Monde 1 jusqu'à 10-11 au Monde 10
   for (let n = 0; n < combien; n++) {
     for (let essai = 0; essai < 60; essai++) {
       const x = hasard(800, finNiveau - 650);
@@ -413,7 +413,7 @@ function placerMonstres() {
       if (gene) continue;
       monstres.push({
         x0: x, x, h: 0, vh: 0, dir: Math.random() < 0.5 ? -1 : 1, vivant: true, pause: 0, phase: Math.random() * 6,
-        vitesse: 40 + d * 60,                         // de plus en plus rapides
+        vitesse: 35 + d * 50,                         // de plus en plus rapides
         portee: 60 + d * 50,                          // vont de plus en plus loin
         prochainSaut: hasard(0.5, 2.5),
         forceSaut: 330 + d * 260,                     // sautent de plus en plus haut
@@ -944,7 +944,7 @@ function majMonstres(dt) {
       if (lameEnLAir && ecart < 200 && hauteurLame > 20 && mo.attente <= 0 && mo.pause <= 0) {
         // La lame passe au-dessus : il BONDIT pour l'attaquer, même si elle est tout en haut !
         mo.vh = Math.sqrt(2 * 1500 * (hauteurLame + 15));
-        mo.attente = Math.max(0.7, 1.6 - d * 0.6);
+        mo.attente = Math.max(1.1, 2.2 - d * 0.6); // il attend un peu avant de rebondir sur toi
         mo.prochainSaut = hasard(0.8, 2.4) / (1 + d);
       } else {
         mo.prochainSaut -= dt * (proche ? 1.8 : 1);
@@ -1096,12 +1096,12 @@ function majDragonsEtOgres(dt) {
 // ---------- MÉTÉORITES ----------
 // De temps en temps, une météorite tombe devant toi. Personne ne sait où elle va atterrir !
 // Combien de fois plus de météorites qu'au début (200 fois, ça ferait 20 météorites par seconde : impossible de survivre !)
-const PLUIE_METEORES = 6;
+const PLUIE_METEORES = 3; // un peu moins qu'avant : c'était trop dur
 function majMeteores(dt) {
   prochainMeteore -= dt;
   if (prochainMeteore <= 0 && lame.x > 500 && lame.x < finNiveau - 900) {
     const m = monde();
-    prochainMeteore = Math.max(0.6, (9 - m * 0.7) / PLUIE_METEORES) * hasard(0.8, 1.3);
+    prochainMeteore = Math.max(1.2, (9 - m * 0.7) / PLUIE_METEORES) * hasard(0.8, 1.3);
     // De plus en plus rapides, de plus en plus grosses, et plusieurs à la fois dans les mondes durs
     const combien = 1 + Math.floor((m - 1) / 4);
     for (let i = 0; i < combien; i++) {
