@@ -172,7 +172,7 @@ function bruit(t, duree, filtre, freqDebut, freqFin, volume, q) {
 let etat = 'profils';  // profils | supprimer | accueil | mondes | niveaux | jeu | bonus | resultat | perdu | boss | victoireBoss | fin
 let niveau = 1;         // de 1 à 100 (monde 1 = niveaux 1 à 20, etc.)
 let mondeChoisi = 1;    // le monde affiché dans l'écran de choix des niveaux
-let debloque = 1; // le plus haut niveau débloqué : PAS de sauvegarde, on recommence au début à chaque fois !
+let debloque = 1; // le plus haut niveau débloqué (sauvegardé dans le profil du joueur, à chaque niveau)
 localStorage.removeItem('coupeFruits.debloque'); // on efface une ancienne sauvegarde s'il y en avait une
 let boutons = [];       // les boutons des menus (refaits à chaque image)
 let boss = null, projectiles = [], ondes = [], eclairs = [], timerCubeBoss = 0;
@@ -213,6 +213,8 @@ function theme() {
 }
 function debloquer(n) {
   if (n > debloque) debloque = Math.min(MONDES.length * NIVEAUX_PAR_MONDE, n);
+  // On sauvegarde dans le profil du joueur : il reprendra ici la prochaine fois
+  if (profil && debloque > (profil.debloque || 1)) { profil.debloque = debloque; sauverProfils(); }
 }
 let scoreTotal = 0;     // score de toute la partie
 let scoreNiveau = 0;    // points de fruits du niveau en cours
@@ -227,7 +229,7 @@ let profil = null;            // le joueur qui joue en ce moment
 let profilASupprimer = null;
 function sauverProfils() { localStorage.setItem('coupeFruits.profils', JSON.stringify(profils)); }
 function choisirProfil(p) {
-  profil = p; record = p.record || 0; debloque = 1;
+  profil = p; record = p.record || 0; debloque = p.debloque || p.meilleurNiveau || 1; // on reprend là où il s'était arrêté
   localStorage.setItem('coupeFruits.profilActif', p.id);
   etat = 'accueil';
 }
@@ -400,14 +402,14 @@ function placerCoeurCache() {
 // Des petits monstres dans CHAQUE niveau : de plus en plus nombreux, rapides et sauteurs
 function placerMonstres() {
   const d = difficulte();
-  const combien = 2 + Math.floor(d * 4) + (Math.random() < 0.5 ? 1 : 0); // de 2 à 9
+  const combien = 6 + Math.floor(d * 5) + (Math.random() < 0.5 ? 1 : 0); // BEAUCOUP de monstres : de 6 au Monde 1 jusqu'à 14 au Monde 10
   for (let n = 0; n < combien; n++) {
-    for (let essai = 0; essai < 40; essai++) {
-      const x = hasard(900, finNiveau - 700);
+    for (let essai = 0; essai < 60; essai++) {
+      const x = hasard(800, finNiveau - 650);
       // Pas dans la lave, pas dans un trou, pas dans un bloc ou un cactus, pas collé à un autre monstre
       const gene = obstacles.some(o => (o.type === 'lave' || o.type === 'trou') ? (x > o.x - 120 && x < o.x + o.larg + 120)
                                      : (o.type === 'bloc' || o.type === 'cactus') ? (x > o.x - 130 && x < o.x + o.larg + 130) : false)
-                || monstres.some(mo => Math.abs(mo.x0 - x) < 200);
+                || monstres.some(mo => Math.abs(mo.x0 - x) < 140);
       if (gene) continue;
       monstres.push({
         x0: x, x, h: 0, vh: 0, dir: Math.random() < 0.5 ? -1 : 1, vivant: true, pause: 0, phase: Math.random() * 6,
@@ -578,7 +580,7 @@ function appui() {
   if (etat === 'accueil') { lancer(debloque); return; }
   if (enJeu()) { sauter(); return; }
   if (etat === 'resultat' && timerEtat > 1.2) { niveau++; demarrerNiveau(); return; }
-  if (etat === 'perdu' && timerEtat > 1.2) { lancer(1); return; } // perdu = on recommence TOUT au début (monde 1, niveau 1)
+  if (etat === 'perdu' && timerEtat > 1.2) { demarrerNiveau(); return; } // perdu = on réessaie le même niveau
   if (etat === 'victoireBoss' && timerEtat > 2) { niveau++; demarrerNiveau(); return; }
   if (etat === 'fin' && timerEtat > 3) { etat = 'accueil'; return; }
 }
@@ -1328,8 +1330,8 @@ let causeMort = null, commentaireMort = '';
 const COMMENTAIRES = [
   'Tu es nul... 😂', 'Coup dur.', 'Force à toi 💪', 'Aïe aïe aïe...', 'C\'était facile pourtant !',
   'Même ma grand-mère fait mieux 👵', 'Le couteau a honte de toi 🔪', 'Les fruits rigolent de toi 🍎😂',
-  'Retour au Monde 1, bisous 👋', 'Essaie avec les yeux ouverts 👀', 'Tu y étais presque... ou pas.',
-  'Même un poisson rouge aurait sauté 🐟', 'Allez, on recommence TOUT 😇', 'Tu veux un mouchoir ? 🤧',
+  'Allez, encore une fois 😇', 'Essaie avec les yeux ouverts 👀', 'Tu y étais presque... ou pas.',
+  'Même un poisson rouge aurait sauté 🐟', 'Tu vas y arriver... un jour 🙃', 'Tu veux un mouchoir ? 🤧',
   'GG... pour l\'obstacle.', 'C\'est un jeu pour les bébés, pourtant 👶', 'Le bouton, c\'est pour SAUTER 🙃',
   'Tes doigts sont en vacances ?', 'Même pas mal ? Si, un peu.', 'On t\'a vu. Tout le monde t\'a vu.',
   'Plus jamais ça... (tu vas recommencer)', 'Ton record pleure en silence 😢', 'Tout ça pour ça !',
@@ -1350,7 +1352,6 @@ function perdre() {
   commentaireMort = choisir(liste);
   causeMort = null;
   etat = 'perdu'; timerEtat = 0;
-  debloque = 1; // tous les mondes se referment : il faut tout refaire !
   tremblement = 12;
   son('aie');
   scoreTotal += scoreNiveau; // on garde les fruits, mais pas de multiplicateur
@@ -2340,7 +2341,7 @@ function dessinerInterface() {
       const cible = prochainABattre(Math.max(scoreTotal, profil.record || 0));
       texte(cible ? 'Il te manque ' + (cible.record - Math.max(scoreTotal, profil.record || 0) + 1) + ' pour battre ' + cible.nom + ' 😤' : '👑 Personne ne te bat... pour l\'instant', cx, y + 136, 15, '#fff', 'center');
     }
-    if (timerEtat > 1.2) texte('Touche pour recommencer au Monde 1 !', cx, y + 160, 18, '#7cf', 'center');
+    if (timerEtat > 1.2) texte('Touche pour réessayer ce niveau', cx, y + 160, 18, '#7cf', 'center');
     bouton(10, SOL + 10, 54, 36, '☰', 'rgba(0,0,0,.45)', () => { mondeChoisi = monde(); etat = 'niveaux'; }, 20);
   }
 
